@@ -1,0 +1,527 @@
+// Tenant Database Schema (Separate database per tenant)
+// This schema is used to create databases for each tenant
+generator client {
+  provider = "prisma-client-js"
+  output   = "../node_modules/@prisma/client-tenant"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Store {
+  id          String   @id @default(cuid())
+  name        String
+  address     String?
+  city        String?
+  state       String?
+  zipCode     String?
+  country     String?
+  phone       String?
+  email       String?
+  taxRate     Decimal? @db.Decimal(5, 2)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  orders      Order[]
+  inventory   Inventory[]
+  inventoryTransactions InventoryTransaction[]
+  attendances EmployeeAttendance[]
+  posDevices  PosDevice[]
+  
+  @@map("stores")
+}
+
+model Category {
+  id          String    @id @default(cuid())
+  name        String
+  description String?
+  image       String?
+  parentId    String?
+  isActive    Boolean   @default(true)
+  sortOrder   Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  parent      Category?  @relation("SubCategories", fields: [parentId], references: [id])
+  children    Category[] @relation("SubCategories")
+  products    Product[]
+
+  @@index([parentId])
+  @@map("categories")
+}
+
+model Product {
+  id          String   @id @default(cuid())
+  categoryId  String?
+  sku         String   @unique
+  barcode     String?  @unique
+  name        String
+  description String?
+  price       Decimal  @db.Decimal(10, 2)
+  cost        Decimal? @db.Decimal(10, 2)
+  compareAtPrice Decimal? @db.Decimal(10, 2)
+  
+  // Stock
+  trackInventory Boolean @default(true)
+  stock       Int      @default(0)
+  lowStockThreshold Int? @default(10)
+  
+  // Media
+  image       String?
+  images      String[]
+  
+  // Attributes
+  brand       String?
+  weight      Decimal? @db.Decimal(10, 2)
+  weightUnit  String?  @default("kg")
+  
+  // Tax
+  taxable     Boolean  @default(true)
+  taxRate     Decimal? @db.Decimal(5, 2)
+  
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  category    Category?   @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  orderItems  OrderItem[]
+  inventory   Inventory[]
+  inventoryTransactions InventoryTransaction[]
+  variants    ProductVariant[]
+  variantDimensions ProductVariantDimension[]  // Variant dimensions (Size, Color, etc.)
+  variantCombinations ProductVariantCombination[]  // Actual SKU combinations
+
+  @@index([categoryId])
+  @@index([sku])
+  @@map("products")
+}
+
+model ProductVariant {
+  id          String   @id @default(cuid())
+  productId   String
+  name        String   // e.g., "Size", "Color", "Material"
+  displayOrder Int     @default(0)
+  isRequired  Boolean  @default(false) // Must select this variant when ordering
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  items       ProductVariantItem[]
+
+  @@index([productId])
+  @@map("product_variants")
+}
+
+model ProductVariantItem {
+  id          String   @id @default(cuid())
+  variantId   String
+  value       String   // e.g., "Small", "Red", "Cotton"
+  priceAdjustment Decimal @default(0) @db.Decimal(10, 2) // Additional price for this option
+  sku         String?  // Optional unique SKU for this variant combination
+  stock       Int?     // Optional separate stock tracking for this variant
+  isActive    Boolean  @default(true)
+  displayOrder Int     @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  variant     ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@index([variantId])
+  @@map("product_variant_items")
+}
+
+// ====================================
+// MASTER VARIANT TEMPLATES (Reusable)
+// ====================================
+
+// Master variant template (e.g., "Size", "Color", "Material")
+model VariantTemplate {
+  id          String   @id @default(cuid())
+  name        String   // e.g., "Size", "Color", "Material"
+  description String?  // Optional description
+  displayOrder Int     @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  options     VariantOption[]  // Options for this template
+  productDimensions ProductVariantDimension[]  // Products using this template
+
+  @@map("variant_templates")
+}
+
+// Master variant options (e.g., "Small", "Medium", "Large" for Size template)
+model VariantOption {
+  id          String   @id @default(cuid())
+  templateId  String
+  value       String   // e.g., "Small", "Red", "Cotton"
+  displayOrder Int     @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  template    VariantTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  combinationOptions ProductVariantCombinationOption[]  // Used in combinations
+
+  @@index([templateId])
+  @@map("variant_options")
+}
+
+// ====================================
+// PRODUCT VARIANT COMBINATIONS
+// ====================================
+
+// Product variant dimensions (which variant types this product has)
+// Example: Product "T-Shirt" has dimensions: Size, Color
+model ProductVariantDimension {
+  id          String   @id @default(cuid())
+  productId   String
+  templateId  String
+  displayOrder Int     @default(0)
+  isRequired  Boolean  @default(true)  // Customer must select this dimension
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  template    VariantTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, templateId])  // Each template can only be used once per product
+  @@index([productId])
+  @@index([templateId])
+  @@map("product_variant_dimensions")
+}
+
+// Product variant combinations (actual SKUs - Small+Red, Large+Blue, etc.)
+// Example: T-Shirt Small+Red = SKU "TSHIRT-S-RED", Price $19.99, Stock 10
+model ProductVariantCombination {
+  id                    String   @id @default(cuid())
+  productId             String
+  sku                   String   @unique
+  barcode               String?  @unique
+  price                 Decimal  @db.Decimal(10, 2)
+  cost                  Decimal? @db.Decimal(10, 2)
+  stock                 Int      @default(0)
+  lowStockThreshold     Int?     @default(10)
+  isActive              Boolean  @default(true)
+  image                 String?  // Optional image for this specific variant
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  product               Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  options               ProductVariantCombinationOption[]  // The option values (Small, Red, etc.)
+  orderItems            OrderItem[]  // Order items using this variant
+  inventoryTransactions InventoryTransaction[]  // Inventory transactions for this variant
+
+  @@index([productId])
+  @@index([sku])
+  @@index([barcode])
+  @@map("product_variant_combinations")
+}
+
+// Links a combination to specific option values
+// Example: Combination "TSHIRT-S-RED" has options: optionId for "Small" + optionId for "Red"
+model ProductVariantCombinationOption {
+  id            String   @id @default(cuid())
+  combinationId String
+  optionId      String   // Points to VariantOption (Small, Red, etc.)
+  createdAt     DateTime @default(now())
+
+  combination   ProductVariantCombination @relation(fields: [combinationId], references: [id], onDelete: Cascade)
+  option        VariantOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+
+  @@unique([combinationId, optionId])  // Each option can only appear once per combination
+  @@index([combinationId])
+  @@index([optionId])
+  @@map("product_variant_combination_options")
+}
+
+model Customer {
+  id          String   @id @default(cuid())
+  firstName   String
+  lastName    String
+  email       String?  @unique
+  phone       String?
+  
+  // Address
+  address     String?
+  city        String?
+  state       String?
+  zipCode     String?
+  country     String?
+  
+  // Loyalty
+  loyaltyPoints Int    @default(0)
+  totalSpent  Decimal  @default(0) @db.Decimal(10, 2)
+  visitCount  Int      @default(0)
+  
+  notes       String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  orders      Order[]
+
+  @@map("customers")
+}
+
+model Order {
+  id          String      @id @default(cuid())
+  storeId     String
+  customerId  String?
+  employeeId  String?     // Employee who created the order
+  posDeviceId String?     // POS device used for the order
+  orderNumber String      @unique
+  
+  // Amounts
+  subtotal    Decimal     @db.Decimal(10, 2)
+  tax         Decimal     @db.Decimal(10, 2)
+  discount    Decimal     @default(0) @db.Decimal(10, 2)
+  tip         Decimal     @default(0) @db.Decimal(10, 2)
+  total       Decimal     @db.Decimal(10, 2)
+  
+  // Order Status
+  status      OrderStatus @default(PENDING)
+  
+  // Payment Status (calculated from payments)
+  paymentStatus PaymentStatus @default(PENDING)
+  
+  // Fulfillment
+  fulfillmentStatus FulfillmentStatus @default(PENDING)
+  
+  // Refund
+  isRefund         Boolean  @default(false)
+  originalOrderId  String?  // Reference to original order if this is a refund
+  
+  notes       String?
+  createdBy   String?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  store       Store       @relation(fields: [storeId], references: [id])
+  customer    Customer?   @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  employee    Employee?   @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  posDevice   PosDevice?  @relation(fields: [posDeviceId], references: [id], onDelete: SetNull)
+  items       OrderItem[]
+  payments    Payment[]
+
+  @@index([storeId])
+  @@index([customerId])
+  @@index([employeeId])
+  @@index([posDeviceId])
+  @@index([orderNumber])
+  @@index([createdAt])
+  @@index([originalOrderId])
+  @@map("orders")
+}
+
+model OrderItem {
+  id          String  @id @default(cuid())
+  orderId     String
+  productId   String
+  variantCombinationId String?  // Optional: if ordering a specific variant combination
+  quantity    Int
+  price       Decimal @db.Decimal(10, 2)
+  tax         Decimal @default(0) @db.Decimal(10, 2)
+  discount    Decimal @default(0) @db.Decimal(10, 2)
+  subtotal    Decimal @db.Decimal(10, 2)
+  refundedQty Int     @default(0) // Track how many have been refunded
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  order      Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product    Product @relation(fields: [productId], references: [id])
+  variantCombination ProductVariantCombination? @relation(fields: [variantCombinationId], references: [id])
+
+  @@index([orderId])
+  @@index([productId])
+  @@index([variantCombinationId])
+  @@map("order_items")
+}
+
+model Payment {
+  id              String        @id @default(cuid())
+  orderId         String
+  amount          Decimal       @db.Decimal(10, 2)
+  paymentMethod   PaymentMethod
+  paymentStatus   PaymentStatus @default(COMPLETED)
+  transactionId   String?
+  reference       String?
+  notes           String?
+  createdAt       DateTime      @default(now())
+
+  order           Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@map("payments")
+}
+
+model Inventory {
+  id          String   @id @default(cuid())
+  storeId     String
+  productId   String
+  quantity    Int
+  lastRestocked DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  store       Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, productId])
+  @@index([storeId])
+  @@index([productId])
+  @@map("inventory")
+}
+
+model Employee {
+  id          String   @id @default(cuid())
+  userId      String?  @unique // Link to User account in main database (if login enabled)
+  firstName   String
+  lastName    String
+  email       String?  @unique // Made optional - can be null or auto-generated internal email
+  phone       String?
+  role        String
+  hourlyRate  Decimal? @db.Decimal(10, 2)
+  isActive    Boolean  @default(true)
+  hiredAt     DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  attendances EmployeeAttendance[]
+  orders      Order[]
+
+  @@map("employees")
+}
+
+model EmployeeAttendance {
+  id          String             @id @default(cuid())
+  employeeId  String
+  storeId     String?            // Optional: which store they clocked in at
+  clockIn     DateTime
+  clockOut    DateTime?
+  status      AttendanceStatus   @default(PRESENT)
+  workHours   Decimal?           @db.Decimal(5, 2) // Calculated hours worked
+  notes       String?            // Reason for absence, late arrival, etc.
+  approvedBy  String?            // UserId who approved absence/leave
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  employee    Employee           @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  store       Store?             @relation(fields: [storeId], references: [id], onDelete: SetNull)
+
+  @@index([employeeId])
+  @@index([storeId])
+  @@index([clockIn])
+  @@index([status])
+  @@map("employee_attendances")
+}
+
+model InventoryTransaction {
+  id                    String   @id @default(cuid())
+  productId             String
+  variantCombinationId  String?  // NEW: Optional variant combination reference
+  storeId               String
+  type                  InventoryTransactionType
+  quantity              Int
+  previousStock         Int
+  newStock              Int
+  reason                String?
+  referenceNumber       String?
+  notes                 String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  product               Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantCombination    ProductVariantCombination? @relation(fields: [variantCombinationId], references: [id], onDelete: Cascade)
+  store                 Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@index([variantCombinationId])
+  @@index([storeId])
+  @@index([type])
+  @@index([createdAt])
+  @@map("inventory_transactions")
+}
+
+model PosDevice {
+  id              String   @id @default(cuid())
+  storeId         String
+  deviceName      String   // e.g., "Counter 1", "Register A"
+  deviceCode      String   @unique // Unique code for device identification
+  deviceType      String?  // e.g., "TABLET", "DESKTOP", "MOBILE"
+  macAddress      String?  // Physical device MAC address
+  ipAddress       String?  // Current IP address
+  allowedUserIds  String[] // Array of employee/user IDs allowed to use this device
+  allowPayment    Boolean  @default(true) // Allow this device to process payments
+  allowRefund     Boolean  @default(false) // Allow this device to process refunds
+  allowDiscount   Boolean  @default(true) // Allow this device to apply discounts
+  allowVoid       Boolean  @default(false) // Allow this device to void orders
+  requirePin      Boolean  @default(false) // Require PIN for authentication
+  pin             String?  // Optional PIN for device access
+  isActive        Boolean  @default(true)
+  lastActiveAt    DateTime? // Last time device was used
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  store           Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  orders          Order[]
+
+  @@index([storeId])
+  @@index([deviceCode])
+  @@index([isActive])
+  @@map("pos_devices")
+}
+
+// Enums
+enum OrderStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  CASH
+  CREDIT_CARD
+  DEBIT_CARD
+  MOBILE_PAYMENT
+  BANK_TRANSFER
+  CHECK
+  OTHER
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+enum FulfillmentStatus {
+  PENDING
+  PROCESSING
+  READY
+  COMPLETED
+  CANCELLED
+}
+
+enum InventoryTransactionType {
+  IN
+  OUT
+}
+
+enum AttendanceStatus {
+  PRESENT       // Normal attendance
+  ABSENT        // Unexcused absence
+  LATE          // Arrived late
+  SICK_LEAVE    // Medical leave
+  VACATION      // Approved vacation
+  PERSONAL_LEAVE // Personal day off
+  HALF_DAY      // Worked half day
+  EMERGENCY     // Emergency leave
+}
