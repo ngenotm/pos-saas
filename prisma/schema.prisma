@@ -1,0 +1,265 @@
+// Main Database Schema (Manages Tenants, Users, Subscriptions)
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../node_modules/.prisma/client-main"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  password      String?
+  name          String?
+  role          UserRole  @default(USER)
+  emailVerified DateTime?
+  image         String?
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  
+  accounts      Account[]
+  sessions      Session[]
+  tenantMembers TenantMember[]
+  createdTenants Tenant[] @relation("TenantOwner")
+  
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+model DatabaseServer {
+  id              String       @id @default(cuid())
+  name            String       // e.g., "Starter Server US-East"
+  identifier      String       @unique // e.g., "pg-starter-us-east"
+  host            String       // Database host
+  port            Int          @default(5432)
+  username        String       // Database user
+  password        String       // Database password (encrypted in production)
+  
+  // Capacity & Limits
+  maxDatabases    Int?         @default(100)
+  currentDatabases Int         @default(0)
+  
+  // Plan Assignment
+  allowedPlans    String[]     // ["STARTER"] or ["PROFESSIONAL", "ENTERPRISE"]
+  
+  // Status
+  isActive        Boolean      @default(true)
+  isDefault       Boolean      @default(false) // Default server for a plan
+  region          String?      // e.g., "us-east-1", "eu-west-1"
+  
+  // Metadata
+  description     String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  
+  tenants         Tenant[]
+  
+  @@index([identifier])
+  @@index([isActive])
+  @@map("database_servers")
+}
+
+model Tenant {
+  id              String       @id @default(cuid())
+  name            String
+  slug            String       @unique
+  domain          String?      @unique
+  logo            String?
+  description     String?
+  
+  // Database connection
+  databaseServerId String?     // Link to DatabaseServer
+  databaseName    String       @unique
+  databaseUrl     String       @unique // Full connection URL (generated)
+  
+  // Subscription & Status
+  plan            PlanType     @default(STARTER)
+  status          TenantStatus @default(TRIAL)
+  trialEndsAt     DateTime?
+  subscriptionId  String?
+  
+  // Settings
+  settings        Json?
+  features        Json?
+  
+  // Metadata
+  ownerId         String
+  maxUsers        Int          @default(5)
+  maxStores       Int          @default(1)
+  maxProducts     Int          @default(100)
+  
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  
+  owner           User           @relation("TenantOwner", fields: [ownerId], references: [id])
+  databaseServer  DatabaseServer? @relation(fields: [databaseServerId], references: [id])
+  members         TenantMember[]
+  subscriptions   Subscription[]
+  
+  @@index([slug])
+  @@index([ownerId])
+  @@index([status])
+  @@index([databaseServerId])
+  @@map("tenants")
+}
+
+model TenantMember {
+  id        String       @id @default(cuid())
+  tenantId  String
+  userId    String
+  role      TenantRole   @default(MEMBER)
+  status    MemberStatus @default(ACTIVE)
+  invitedBy String?
+  invitedAt DateTime     @default(now())
+  joinedAt  DateTime?
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user      User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, userId])
+  @@index([tenantId])
+  @@index([userId])
+  @@map("tenant_members")
+}
+
+model Subscription {
+  id                String             @id @default(cuid())
+  tenantId          String
+  plan              PlanType
+  status            SubscriptionStatus @default(ACTIVE)
+  
+  // Pricing
+  amount            Decimal            @db.Decimal(10, 2)
+  currency          String             @default("USD")
+  billingCycle      BillingCycle       @default(MONTHLY)
+  
+  // Dates
+  startDate         DateTime           @default(now())
+  endDate           DateTime?
+  nextBillingDate   DateTime?
+  cancelledAt       DateTime?
+  
+  // External IDs (for payment providers like Stripe)
+  stripeSubscriptionId String?         @unique
+  stripeCustomerId     String?
+  
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  
+  tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  
+  @@index([tenantId])
+  @@index([status])
+  @@map("subscriptions")
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  tenantId    String?
+  userId      String?
+  action      String
+  entity      String
+  entityId    String?
+  changes     Json?
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+  
+  @@index([tenantId])
+  @@index([userId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+// Enums
+enum UserRole {
+  USER
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum TenantRole {
+  OWNER
+  ADMIN
+  MANAGER
+  MEMBER
+}
+
+enum MemberStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+}
+
+enum PlanType {
+  STARTER
+  PROFESSIONAL
+  ENTERPRISE
+}
+
+enum TenantStatus {
+  TRIAL
+  ACTIVE
+  SUSPENDED
+  CANCELLED
+  EXPIRED
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  CANCELLED
+  PAST_DUE
+  EXPIRED
+}
+
+enum BillingCycle {
+  MONTHLY
+  YEARLY
+}
+
