@@ -2,6 +2,7 @@ import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import { StoreSelector } from "@/components/store-selector"
+import { LanguageSwitcher } from "@/components/language-switcher"
 
 export function SiteHeader() {
   return (
@@ -17,7 +18,7 @@ export function SiteHeader() {
           <StoreSelector />
         </div>
         <div className="ml-auto flex items-center gap-2">
-          {/* Add additional header actions here if needed */}
+          <LanguageSwitcher />
         </div>
       </div>
     </header>

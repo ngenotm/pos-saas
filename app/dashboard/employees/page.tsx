@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { useSession } from "next-auth/react"
+import { useLocaleContext } from "@/components/locale-provider"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -65,9 +66,10 @@ interface Pagination {
   totalPages: number
 }
 
+// Employee roles with English keys for API compatibility
 const EMPLOYEE_ROLES = [
   "Cashier",
-  "Sales Associate",
+  "Sales Associate", 
   "Store Manager",
   "Assistant Manager",
   "Inventory Manager",
@@ -77,7 +79,13 @@ const EMPLOYEE_ROLES = [
   "Administrator",
 ]
 
+// Helper function to get translated role
+const getTranslatedRole = (role: string, t: any) => {
+  return t(`employees.roles.${role}`) || role
+}
+
 export default function EmployeesPage() {  
+  const { t } = useLocaleContext()
   const [employees, setEmployees] = useState<Employee[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState("")
@@ -132,8 +140,8 @@ export default function EmployeesPage() {
           
           if (response.status === 404) {
             // No tenant found - show friendly message
-            toast.error("No Store Found", {
-              description: "Please create a store first to manage products."
+            toast.error(t('employees.messages.noTenant'), {
+              description: t('employees.messages.noTenantDescription')
             })
             // Redirect to tenant signup after 2 seconds
             setTimeout(() => {
@@ -141,22 +149,22 @@ export default function EmployeesPage() {
             }, 2000)
           } else if (response.status === 401) {
             // Not authenticated
-            toast.error("Not authenticated", {
-              description: "Please log in to continue"
+            toast.error(t('employees.messages.notAuthenticated'), {
+              description: t('employees.messages.notAuthenticatedDescription')
             })
             setTimeout(() => {
               window.location.href = "/login"
             }, 1500)
           } else {
-            toast.error("Failed to load tenant information", {
-              description: error.error || "Please try refreshing the page"
+            toast.error(t('employees.messages.loadTenantFailed'), {
+              description: error.error || t('employees.messages.loadTenantFailedDescription')
             })
           }
         }
       } catch (error) {
         console.error("Error loading tenant:", error)
-        toast.error("Error loading tenant information", {
-          description: "Please check your connection and try again"
+        toast.error(t('employees.messages.connectionError'), {
+          description: t('employees.messages.connectionErrorDescription')
         })
       }
     }
@@ -170,7 +178,7 @@ export default function EmployeesPage() {
   const fetchEmployees = async () => {
     
     if (!tenantId) {
-      toast.error("No tenant ID found. Please log out and log back in.")
+      toast.error(t('employees.messages.noTenantId'))
       setLoading(false)
       return
     }
@@ -190,7 +198,7 @@ export default function EmployeesPage() {
       const response = await fetch(`/api/tenant/employees?${params}`)
 
       if (!response.ok) {
-        throw new Error("Failed to fetch employees")
+        throw new Error(t('employees.messages.fetchFailed'))
       }
 
       const data = await response.json()
@@ -198,7 +206,7 @@ export default function EmployeesPage() {
       setPagination(data.pagination)
     } catch (error) {
       console.error("Error fetching employees:", error)
-      toast.error("Failed to load employees")
+      toast.error(t('employees.messages.fetchFailed'))
     } finally {
       setLoading(false)
     }
@@ -266,7 +274,7 @@ export default function EmployeesPage() {
     e.preventDefault()
 
     if (!formData.firstName || !formData.lastName || !formData.role) {
-      toast.error("Please fill in all required fields")
+      toast.error(t('employees.form.requiredFields'))
       return
     }
 
@@ -285,18 +293,18 @@ export default function EmployeesPage() {
 
       if (!response.ok) {
         const error = await response.json()
-        throw new Error(error.error || "Failed to save employee")
+        throw new Error(error.error || t('employees.messages.saveFailed'))
       }
 
       toast.success(
-        isEditMode ? "Employee updated successfully" : "Employee created successfully"
+        isEditMode ? t('employees.messages.updateSuccess') : t('employees.messages.createSuccess')
       )
       setIsDialogOpen(false)
       resetForm()
       fetchEmployees()
     } catch (error: any) {
       console.error("Error saving employee:", error)
-      toast.error(error.message || "Failed to save employee")
+      toast.error(error.message || t('employees.messages.saveFailed'))
     } finally {
       setSubmitting(false)
     }
@@ -304,7 +312,7 @@ export default function EmployeesPage() {
 
   // Handle delete
   const handleDelete = async (id: string, name: string) => {
-    if (!confirm(`Are you sure you want to delete ${name}?`)) {
+    if (!confirm(t('employees.messages.deleteConfirm', { name }))) {
       return
     }
 
@@ -314,20 +322,20 @@ export default function EmployeesPage() {
       })
 
       if (!response.ok) {
-        throw new Error("Failed to delete employee")
+        throw new Error(t('employees.messages.deleteFailed'))
       }
 
-      toast.success("Employee deleted successfully")
+      toast.success(t('employees.messages.deleteSuccess'))
       fetchEmployees()
     } catch (error) {
       console.error("Error deleting employee:", error)
-      toast.error("Failed to delete employee")
+      toast.error(t('employees.messages.deleteFailed'))
     }
   }
 
   // Handle enable login
   const handleEnableLogin = async (employee: Employee) => {
-    if (!confirm(`Enable login access for ${employee.firstName} ${employee.lastName}?\n\nThis will create a user account with auto-generated credentials.`)) {
+    if (!confirm(t('employees.messages.enableLoginConfirm', { name: `${employee.firstName} ${employee.lastName}` }))) {
       return
     }
 
@@ -338,7 +346,7 @@ export default function EmployeesPage() {
 
       if (!response.ok) {
         const error = await response.json()
-        throw new Error(error.error || "Failed to enable login")
+        throw new Error(error.error || t('employees.messages.enableLoginFailed'))
       }
 
       const data = await response.json()
@@ -351,17 +359,17 @@ export default function EmployeesPage() {
       })
       setShowCredentials(true)
 
-      toast.success("Login access enabled successfully")
+      toast.success(t('employees.messages.enableLoginSuccess'))
       fetchEmployees()
     } catch (error: any) {
       console.error("Error enabling login:", error)
-      toast.error(error.message || "Failed to enable login access")
+      toast.error(error.message || t('employees.messages.enableLoginFailed'))
     }
   }
 
   // Handle disable login
   const handleDisableLogin = async (employee: Employee) => {
-    if (!confirm(`Disable login access for ${employee.firstName} ${employee.lastName}?\n\nThey will no longer be able to log into the system.`)) {
+    if (!confirm(t('employees.messages.disableLoginConfirm', { name: `${employee.firstName} ${employee.lastName}` }))) {
       return
     }
 
@@ -372,14 +380,14 @@ export default function EmployeesPage() {
 
       if (!response.ok) {
         const error = await response.json()
-        throw new Error(error.error || "Failed to disable login")
+        throw new Error(error.error || t('employees.messages.disableLoginFailed'))
       }
 
-      toast.success("Login access disabled successfully")
+      toast.success(t('employees.messages.disableLoginSuccess'))
       fetchEmployees()
     } catch (error: any) {
       console.error("Error disabling login:", error)
-      toast.error(error.message || "Failed to disable login access")
+      toast.error(error.message || t('employees.messages.disableLoginFailed'))
     }
   }
 
@@ -393,27 +401,27 @@ export default function EmployeesPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h1 className="text-3xl font-bold">Employees</h1>
+          <h1 className="text-3xl font-bold">{t('employees.title')}</h1>
           <p className="text-muted-foreground mt-1">
-            Manage your team members and staff
+            {t('employees.subtitle')}
           </p>
         </div>
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
           <DialogTrigger asChild>
             <Button onClick={openCreateDialog}>
               <IconPlus className="h-4 w-4 mr-2" />
-              Add Employee
+              {t('employees.addEmployee')}
             </Button>
           </DialogTrigger>
           <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>
-                {isEditMode ? "Edit Employee" : "Add New Employee"}
+                {isEditMode ? t('employees.form.editTitle') : t('employees.form.addTitle')}
               </DialogTitle>
               <DialogDescription>
                 {isEditMode
-                  ? "Update employee information"
-                  : "Add a new team member to your organization"}
+                  ? t('employees.form.editDescription')
+                  : t('employees.form.addDescription')}
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={handleSubmit}>
@@ -421,7 +429,7 @@ export default function EmployeesPage() {
                 {/* First Name */}
                 <div className="grid gap-2">
                   <Label htmlFor="firstName">
-                    First Name <span className="text-red-500">*</span>
+                    {t('employees.form.firstNameRequired')}
                   </Label>
                   <Input
                     id="firstName"
@@ -429,7 +437,7 @@ export default function EmployeesPage() {
                     onChange={(e) =>
                       setFormData({ ...formData, firstName: e.target.value })
                     }
-                    placeholder="John"
+                    placeholder={t('employees.form.firstNamePlaceholder')}
                     required
                   />
                 </div>
@@ -437,7 +445,7 @@ export default function EmployeesPage() {
                 {/* Last Name */}
                 <div className="grid gap-2">
                   <Label htmlFor="lastName">
-                    Last Name <span className="text-red-500">*</span>
+                    {t('employees.form.lastNameRequired')}
                   </Label>
                   <Input
                     id="lastName"
@@ -445,7 +453,7 @@ export default function EmployeesPage() {
                     onChange={(e) =>
                       setFormData({ ...formData, lastName: e.target.value })
                     }
-                    placeholder="Doe"
+                    placeholder={t('employees.form.lastNamePlaceholder')}
                     required
                   />
                 </div>
@@ -453,7 +461,7 @@ export default function EmployeesPage() {
                 {/* Email */}
                 <div className="grid gap-2">
                   <Label htmlFor="email">
-                    Email
+                    {t('employees.email')}
                   </Label>
                   <Input
                     id="email"
@@ -462,16 +470,16 @@ export default function EmployeesPage() {
                     onChange={(e) =>
                       setFormData({ ...formData, email: e.target.value })
                     }
-                    placeholder="john.doe@example.com (optional)"
+                    placeholder={t('employees.form.emailPlaceholder')}
                   />
                   <p className="text-xs text-muted-foreground">
-                    Optional. Leave empty if employee doesn't have email. You can enable login later.
+                    {t('employees.form.emailHelp')}
                   </p>
                 </div>
 
                 {/* Phone */}
                 <div className="grid gap-2">
-                  <Label htmlFor="phone">Phone</Label>
+                  <Label htmlFor="phone">{t('employees.phone')}</Label>
                   <Input
                     id="phone"
                     type="tel"
@@ -479,14 +487,14 @@ export default function EmployeesPage() {
                     onChange={(e) =>
                       setFormData({ ...formData, phone: e.target.value })
                     }
-                    placeholder="+1 (555) 123-4567"
+                    placeholder={t('employees.form.phonePlaceholder')}
                   />
                 </div>
 
                 {/* Role */}
                 <div className="grid gap-2">
                   <Label htmlFor="role">
-                    Role <span className="text-red-500">*</span>
+                    {t('employees.form.roleRequired')}
                   </Label>
                   <Select
                     value={formData.role}
@@ -495,12 +503,12 @@ export default function EmployeesPage() {
                     }
                   >
                     <SelectTrigger>
-                      <SelectValue placeholder="Select a role" />
+                      <SelectValue placeholder={t('employees.form.roleSelect')} />
                     </SelectTrigger>
                     <SelectContent>
                       {EMPLOYEE_ROLES.map((role) => (
                         <SelectItem key={role} value={role}>
-                          {role}
+                          {getTranslatedRole(role, t)}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -509,7 +517,7 @@ export default function EmployeesPage() {
 
                 {/* Hourly Rate */}
                 <div className="grid gap-2">
-                  <Label htmlFor="hourlyRate">Hourly Rate ($)</Label>
+                  <Label htmlFor="hourlyRate">{t('employees.hourlyRateLabel')}</Label>
                   <Input
                     id="hourlyRate"
                     type="number"
@@ -519,13 +527,13 @@ export default function EmployeesPage() {
                     onChange={(e) =>
                       setFormData({ ...formData, hourlyRate: e.target.value })
                     }
-                    placeholder="15.00"
+                    placeholder={t('employees.form.hourlyRatePlaceholder')}
                   />
                 </div>
 
                 {/* Hired At */}
                 <div className="grid gap-2">
-                  <Label htmlFor="hiredAt">Hire Date</Label>
+                  <Label htmlFor="hiredAt">{t('employees.hireDate')}</Label>
                   <Input
                     id="hiredAt"
                     type="date"
@@ -538,7 +546,7 @@ export default function EmployeesPage() {
 
                 {/* Status */}
                 <div className="grid gap-2">
-                  <Label htmlFor="isActive">Status</Label>
+                  <Label htmlFor="isActive">{t('employees.form.statusLabel')}</Label>
                   <Select
                     value={formData.isActive ? "active" : "inactive"}
                     onValueChange={(value) =>
@@ -549,8 +557,8 @@ export default function EmployeesPage() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="active">Active</SelectItem>
-                      <SelectItem value="inactive">Inactive</SelectItem>
+                      <SelectItem value="active">{t('employees.active')}</SelectItem>
+                      <SelectItem value="inactive">{t('employees.inactive')}</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -565,10 +573,10 @@ export default function EmployeesPage() {
                   }}
                   disabled={submitting}
                 >
-                  Cancel
+                  {t('common.cancel')}
                 </Button>
                 <Button type="submit" disabled={submitting}>
-                  {submitting ? "Saving..." : isEditMode ? "Update" : "Create"}
+                  {submitting ? t('employees.form.saving') : isEditMode ? t('employees.form.update') : t('employees.form.create')}
                 </Button>
               </DialogFooter>
             </form>
@@ -581,7 +589,7 @@ export default function EmployeesPage() {
         <div className="relative flex-1">
           <IconSearch className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
           <Input
-            placeholder="Search employees by name, email, or role..."
+            placeholder={t('employees.searchPlaceholder')}
             value={search}
             onChange={(e) => handleSearch(e.target.value)}
             className="pl-10"
@@ -589,12 +597,12 @@ export default function EmployeesPage() {
         </div>
         <Select value={isActiveFilter} onValueChange={handleFilterChange}>
           <SelectTrigger className="w-full sm:w-[180px]">
-            <SelectValue placeholder="Filter by status" />
+            <SelectValue placeholder={t('employees.filterByStatus')} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Status</SelectItem>
-            <SelectItem value="true">Active</SelectItem>
-            <SelectItem value="false">Inactive</SelectItem>
+            <SelectItem value="all">{t('employees.allStatus')}</SelectItem>
+            <SelectItem value="true">{t('employees.active')}</SelectItem>
+            <SelectItem value="false">{t('employees.inactive')}</SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -604,14 +612,14 @@ export default function EmployeesPage() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Email</TableHead>
-              <TableHead>Phone</TableHead>
-              <TableHead>Role</TableHead>
-              <TableHead>Hourly Rate</TableHead>
-              <TableHead>Hire Date</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
+              <TableHead>{t('employees.tableHeaders.name')}</TableHead>
+              <TableHead>{t('employees.tableHeaders.email')}</TableHead>
+              <TableHead>{t('employees.tableHeaders.phone')}</TableHead>
+              <TableHead>{t('employees.tableHeaders.role')}</TableHead>
+              <TableHead>{t('employees.tableHeaders.hourlyRate')}</TableHead>
+              <TableHead>{t('employees.tableHeaders.hireDate')}</TableHead>
+              <TableHead>{t('employees.tableHeaders.status')}</TableHead>
+              <TableHead className="text-right">{t('employees.tableHeaders.actions')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -630,8 +638,8 @@ export default function EmployeesPage() {
                     <IconUserPlus className="h-12 w-12 text-muted-foreground" />
                     <p className="text-muted-foreground">
                       {search
-                        ? "No employees found matching your search"
-                        : "No employees yet. Add your first team member!"}
+                        ? t('employees.messages.noSearchResults')
+                        : t('employees.messages.noEmployees')}
                     </p>
                   </div>
                 </TableCell>
@@ -644,7 +652,7 @@ export default function EmployeesPage() {
                   </TableCell>
                   <TableCell>{employee.email}</TableCell>
                   <TableCell>{employee.phone || "-"}</TableCell>
-                  <TableCell>{employee.role}</TableCell>
+                  <TableCell>{getTranslatedRole(employee.role, t)}</TableCell>
                   <TableCell>
                     {employee.hourlyRate
                       ? `$${parseFloat(employee.hourlyRate.toString()).toFixed(2)}`
@@ -659,7 +667,7 @@ export default function EmployeesPage() {
                     <Badge
                       variant={employee.isActive ? "default" : "secondary"}
                     >
-                      {employee.isActive ? "Active" : "Inactive"}
+                      {employee.isActive ? t('employees.active') : t('employees.inactive')}
                     </Badge>
                   </TableCell>
                   <TableCell className="text-right">
@@ -669,7 +677,7 @@ export default function EmployeesPage() {
                           variant="ghost"
                           size="sm"
                           onClick={() => handleDisableLogin(employee)}
-                          title="Disable login access"
+                          title={t('employees.actions.disableLogin')}
                         >
                           <IconX className="h-4 w-4 text-orange-500" />
                         </Button>
@@ -678,7 +686,7 @@ export default function EmployeesPage() {
                           variant="ghost"
                           size="sm"
                           onClick={() => handleEnableLogin(employee)}
-                          title="Enable login access"
+                          title={t('employees.actions.enableLogin')}
                         >
                           <IconKey className="h-4 w-4 text-green-500" />
                         </Button>
@@ -687,7 +695,7 @@ export default function EmployeesPage() {
                         variant="ghost"
                         size="sm"
                         onClick={() => openEditDialog(employee)}
-                        title="Edit employee"
+                        title={t('employees.actions.edit')}
                       >
                         <IconPencil className="h-4 w-4" />
                       </Button>
@@ -700,7 +708,7 @@ export default function EmployeesPage() {
                             `${employee.firstName} ${employee.lastName}`
                           )
                         }
-                        title="Delete employee"
+                        title={t('employees.actions.delete')}
                       >
                         <IconTrash className="h-4 w-4 text-destructive" />
                       </Button>
@@ -717,9 +725,11 @@ export default function EmployeesPage() {
       {pagination.totalPages > 1 && (
         <div className="flex items-center justify-between">
           <p className="text-sm text-muted-foreground">
-            Showing {(pagination.page - 1) * pagination.limit + 1} to{" "}
-            {Math.min(pagination.page * pagination.limit, pagination.total)} of{" "}
-            {pagination.total} employees
+            {t('employees.pagination.showing', {
+              start: (pagination.page - 1) * pagination.limit + 1,
+              end: Math.min(pagination.page * pagination.limit, pagination.total),
+              total: pagination.total
+            })}
           </p>
           <div className="flex gap-2">
             <Button
@@ -771,16 +781,15 @@ export default function EmployeesPage() {
       <Dialog open={showCredentials} onOpenChange={setShowCredentials}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Employee Login Credentials</DialogTitle>
+            <DialogTitle>{t('employees.credentials.title')}</DialogTitle>
             <DialogDescription>
-              Share these credentials with {loginCredentials?.employeeName}. 
-              Make sure they change their PIN after first login.
+              {t('employees.credentials.description', { employeeName: loginCredentials?.employeeName })}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div className="rounded-lg bg-muted p-4 space-y-3">
               <div>
-                <Label className="text-xs text-muted-foreground">Email / Username</Label>
+                <Label className="text-xs text-muted-foreground">{t('employees.credentials.username')}</Label>
                 <div className="flex items-center gap-2 mt-1">
                   <Input 
                     value={loginCredentials?.email || ""} 
@@ -792,15 +801,15 @@ export default function EmployeesPage() {
                     variant="outline"
                     onClick={() => {
                       navigator.clipboard.writeText(loginCredentials?.email || "")
-                      toast.success("Email copied to clipboard")
+                      toast.success(t('employees.credentials.emailCopied'))
                     }}
                   >
-                    Copy
+                    {t('employees.credentials.copy')}
                   </Button>
                 </div>
               </div>
               <div>
-                <Label className="text-xs text-muted-foreground">Temporary PIN</Label>
+                <Label className="text-xs text-muted-foreground">{t('employees.credentials.tempPin')}</Label>
                 <div className="flex items-center gap-2 mt-1">
                   <Input 
                     value={loginCredentials?.pin || ""} 
@@ -812,23 +821,23 @@ export default function EmployeesPage() {
                     variant="outline"
                     onClick={() => {
                       navigator.clipboard.writeText(loginCredentials?.pin || "")
-                      toast.success("PIN copied to clipboard")
+                      toast.success(t('employees.credentials.pinCopied'))
                     }}
                   >
-                    Copy
+                    {t('employees.credentials.copy')}
                   </Button>
                 </div>
               </div>
             </div>
             <div className="rounded-lg bg-orange-50 dark:bg-orange-950 p-4">
               <p className="text-sm text-orange-800 dark:text-orange-200">
-                <strong>Important:</strong> The employee should change their PIN immediately after first login for security.
+                <strong>{t('employees.credentials.important')}</strong> {t('employees.credentials.securityNote')}
               </p>
             </div>
           </div>
           <DialogFooter>
             <Button onClick={() => setShowCredentials(false)}>
-              Done
+              {t('employees.credentials.done')}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -29,8 +29,59 @@ model Store {
   inventoryTransactions InventoryTransaction[]
   attendances EmployeeAttendance[]
   posDevices  PosDevice[]
+  taxes       Tax[]
   
   @@map("stores")
+}
+
+model Tax {
+  id        String   @id @default(cuid())
+  storeId   String
+  name      String
+  amount    Decimal  @db.Decimal(5, 2) // Percentage (0-100)
+  type      TaxType
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  store     Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  productTaxes ProductTax[]  // Many-to-many relationship with products
+
+  @@index([storeId])
+  @@map("taxes")
+}
+
+model PaymentMethod {
+  id                  String              @id @default(cuid())
+  name                String
+  isCash              Boolean             @default(false)
+  isCashRounded       Boolean             @default(false)
+  cashRoundPrecision  Decimal             @default(0) @db.Decimal(3, 2)
+  cashRoundMethod     CashRoundMethod     @default(nearest)
+  isVoucher           Boolean             @default(false)
+  isRounded           Boolean             @default(false)
+  isActive            Boolean             @default(true)
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  payments            Payment[]
+
+  @@map("payment_methods")
+}
+
+model ProductTax {
+  id        String   @id @default(cuid())
+  productId String
+  taxId     String
+  createdAt DateTime @default(now())
+
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  tax       Tax      @relation(fields: [taxId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, taxId])  // Ensure a product can't have the same tax twice
+  @@index([productId])
+  @@index([taxId])
+  @@map("product_taxes")
 }
 
 model Category {
@@ -92,6 +143,7 @@ model Product {
   variants    ProductVariant[]
   variantDimensions ProductVariantDimension[]  // Variant dimensions (Size, Color, etc.)
   variantCombinations ProductVariantCombination[]  // Actual SKU combinations
+  productTaxes ProductTax[]  // Many-to-many relationship with taxes
 
   @@index([categoryId])
   @@index([sku])
@@ -342,19 +394,21 @@ model OrderItem {
 }
 
 model Payment {
-  id              String        @id @default(cuid())
-  orderId         String
-  amount          Decimal       @db.Decimal(10, 2)
-  paymentMethod   PaymentMethod
-  paymentStatus   PaymentStatus @default(COMPLETED)
-  transactionId   String?
-  reference       String?
-  notes           String?
-  createdAt       DateTime      @default(now())
+  id                String        @id @default(cuid())
+  orderId           String
+  amount            Decimal       @db.Decimal(10, 2)
+  paymentMethodId   String
+  paymentStatus     PaymentStatus @default(COMPLETED)
+  transactionId     String?
+  reference         String?
+  notes             String?
+  createdAt         DateTime      @default(now())
 
-  order           Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order             Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  paymentMethod     PaymentMethod @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
 
   @@index([orderId])
+  @@index([paymentMethodId])
   @@map("payments")
 }
 
@@ -485,14 +539,10 @@ enum OrderStatus {
   REFUNDED
 }
 
-enum PaymentMethod {
-  CASH
-  CREDIT_CARD
-  DEBIT_CARD
-  MOBILE_PAYMENT
-  BANK_TRANSFER
-  CHECK
-  OTHER
+enum CashRoundMethod {
+  up
+  down
+  nearest
 }
 
 enum PaymentStatus {
@@ -524,4 +574,9 @@ enum AttendanceStatus {
   PERSONAL_LEAVE // Personal day off
   HALF_DAY      // Worked half day
   EMERGENCY     // Emergency leave
+}
+
+enum TaxType {
+  INCLUDE       // Tax included in price
+  EXCLUDE       // Tax added to price
 }

@@ -1,4 +1,4 @@
-import { AppSidebar } from "@/components/app-sidebar"
+import { AppSidebarFallback } from "@/components/app-sidebar-safe"
 import { SiteHeader } from "@/components/site-header"
 import { SubscriptionBanner } from "@/components/subscription-banner"
 import {
@@ -29,7 +29,7 @@ export default async function DashboardLayout({
         } as React.CSSProperties
       }
     >
-      <AppSidebar variant="inset" user={session.user} />
+      <AppSidebarFallback variant="inset" user={session.user} />
       <SidebarInset>
         <SiteHeader />
         <SubscriptionBanner />

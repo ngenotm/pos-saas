@@ -39,6 +39,14 @@ interface Customer {
   phone?: string
 }
 
+interface PaymentMethod {
+  id: string
+  name: string
+  source: string
+  isCash: boolean
+  isActive: boolean
+}
+
 interface OrderItem {
   productId: string
   productName: string
@@ -60,6 +68,7 @@ export function OrderForm({ tenantId, onSuccess, onCancel }: OrderFormProps) {
   const [loading, setLoading] = useState(false)
   const [products, setProducts] = useState<Product[]>([])
   const [customers, setCustomers] = useState<Customer[]>([])
+  const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([])
   const [searchProduct, setSearchProduct] = useState("")
   const [searchCustomer, setSearchCustomer] = useState("")
   
@@ -70,7 +79,7 @@ export function OrderForm({ tenantId, onSuccess, onCancel }: OrderFormProps) {
   const [taxRate, setTaxRate] = useState(10) // 10% default tax rate
   const [discountAmount, setDiscountAmount] = useState(0)
   const [tipAmount, setTipAmount] = useState(0)
-  const [paymentMethod, setPaymentMethod] = useState<string>("CASH")
+  const [paymentMethodId, setPaymentMethodId] = useState<string>("")
   const [paymentStatus, setPaymentStatus] = useState<string>("PENDING")
 
   // Fetch products
@@ -124,6 +133,33 @@ export function OrderForm({ tenantId, onSuccess, onCancel }: OrderFormProps) {
       fetchCustomers()
     }
   }, [tenantId, searchCustomer])
+
+  // Fetch payment methods
+  useEffect(() => {
+    const fetchPaymentMethods = async () => {
+      try {
+        const params = new URLSearchParams({
+          tenantId: tenantId,
+        })
+        const response = await fetch(`/api/tenant/payment-methods?${params}`)
+        const data = await response.json()
+        
+        if (response.ok) {
+          setPaymentMethods(data.paymentMethods || [])
+          // Set default payment method if available
+          if (data.paymentMethods && data.paymentMethods.length > 0 && !paymentMethodId) {
+            setPaymentMethodId(data.paymentMethods[0].id)
+          }
+        }
+      } catch (error) {
+        console.error("Error fetching payment methods:", error)
+      }
+    }
+
+    if (tenantId) {
+      fetchPaymentMethods()
+    }
+  }, [tenantId, paymentMethodId])
 
   const addItem = (productId: string) => {
     const product = products.find(p => p.id === productId)
@@ -244,7 +280,7 @@ export function OrderForm({ tenantId, onSuccess, onCancel }: OrderFormProps) {
         discount: totals.discount,
         tip: totals.tip,
         total: totals.total,
-        paymentMethod,
+        paymentMethodId,
         paymentStatus,
         notes: notes || undefined,
       }
@@ -459,17 +495,16 @@ export function OrderForm({ tenantId, onSuccess, onCancel }: OrderFormProps) {
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-2">
           <Label htmlFor="paymentMethod">Payment Method</Label>
-          <Select value={paymentMethod} onValueChange={setPaymentMethod}>
+          <Select value={paymentMethodId} onValueChange={setPaymentMethodId}>
             <SelectTrigger>
-              <SelectValue />
+              <SelectValue placeholder="Select payment method" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="CASH">Cash</SelectItem>
-              <SelectItem value="CARD">Card</SelectItem>
-              <SelectItem value="DIGITAL_WALLET">Digital Wallet</SelectItem>
-              <SelectItem value="BANK_TRANSFER">Bank Transfer</SelectItem>
-              <SelectItem value="CHECK">Check</SelectItem>
-              <SelectItem value="OTHER">Other</SelectItem>
+              {paymentMethods.map((method) => (
+                <SelectItem key={method.id} value={method.id}>
+                  {method.name}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>

@@ -137,14 +137,6 @@ export class TenantDatabaseManager {
 
       await pool.query(`
         DO $$ BEGIN
-          CREATE TYPE "PaymentMethod" AS ENUM ('CASH', 'CREDIT_CARD', 'DEBIT_CARD', 'MOBILE_PAYMENT', 'BANK_TRANSFER', 'CHECK', 'OTHER');
-        EXCEPTION
-          WHEN duplicate_object THEN null;
-        END $$;
-      `)
-
-      await pool.query(`
-        DO $$ BEGIN
           CREATE TYPE "PaymentStatus" AS ENUM ('PENDING', 'COMPLETED', 'FAILED', 'REFUNDED');
         EXCEPTION
           WHEN duplicate_object THEN null;
@@ -157,6 +149,55 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
+      `)
+
+      await pool.query(`
+        DO $$ BEGIN
+          CREATE TYPE "TaxType" AS ENUM ('INCLUDE', 'EXCLUDE');
+        EXCEPTION
+          WHEN duplicate_object THEN null;
+        END $$;
+      `)
+
+      await pool.query(`
+        DO $$ BEGIN
+          CREATE TYPE "CashRoundMethod" AS ENUM ('up', 'down', 'nearest');
+        EXCEPTION
+          WHEN duplicate_object THEN null;
+        END $$;
+      `)
+
+      await pool.query(`
+        DO $$ BEGIN
+          CREATE TYPE "InventoryTransactionType" AS ENUM ('IN', 'OUT');
+        EXCEPTION
+          WHEN duplicate_object THEN null;
+        END $$;
+      `)
+
+      await pool.query(`
+        DO $$ BEGIN
+          CREATE TYPE "AttendanceStatus" AS ENUM ('PRESENT', 'ABSENT', 'LATE', 'SICK_LEAVE', 'VACATION', 'PERSONAL_LEAVE', 'HALF_DAY', 'EMERGENCY');
+        EXCEPTION
+          WHEN duplicate_object THEN null;
+        END $$;
+      `)
+
+      // Create payment_methods table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS payment_methods (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          "isCash" BOOLEAN NOT NULL DEFAULT false,
+          "isCashRounded" BOOLEAN NOT NULL DEFAULT false,
+          "cashRoundPrecision" DECIMAL(3, 2) NOT NULL DEFAULT 0,
+          "cashRoundMethod" "CashRoundMethod" NOT NULL DEFAULT 'nearest',
+          "isVoucher" BOOLEAN NOT NULL DEFAULT false,
+          "isRounded" BOOLEAN NOT NULL DEFAULT false,
+          "isActive" BOOLEAN NOT NULL DEFAULT true,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
       `)
 
       // Create stores table
@@ -176,6 +217,25 @@ export class TenantDatabaseManager {
           "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
+      `)
+
+      // Create taxes table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS taxes (
+          id TEXT PRIMARY KEY,
+          "storeId" TEXT NOT NULL,
+          name TEXT NOT NULL,
+          amount DECIMAL(5, 2) NOT NULL,
+          type "TaxType" NOT NULL,
+          "isActive" BOOLEAN NOT NULL DEFAULT true,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "taxes_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "taxes_storeId_idx" ON taxes("storeId")
       `)
 
       // Create categories table
@@ -233,6 +293,27 @@ export class TenantDatabaseManager {
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "products_sku_idx" ON products(sku)
+      `)
+
+      // Create product_taxes table (many-to-many relationship between products and taxes)
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS product_taxes (
+          id TEXT PRIMARY KEY,
+          "productId" TEXT NOT NULL,
+          "taxId" TEXT NOT NULL,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "product_taxes_productId_fkey" FOREIGN KEY ("productId") REFERENCES products(id) ON DELETE CASCADE,
+          CONSTRAINT "product_taxes_taxId_fkey" FOREIGN KEY ("taxId") REFERENCES taxes(id) ON DELETE CASCADE,
+          CONSTRAINT "product_taxes_productId_taxId_key" UNIQUE ("productId", "taxId")
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "product_taxes_productId_idx" ON product_taxes("productId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "product_taxes_taxId_idx" ON product_taxes("taxId")
       `)
 
       // Create product_variants table
@@ -556,18 +637,23 @@ export class TenantDatabaseManager {
           id TEXT PRIMARY KEY,
           "orderId" TEXT NOT NULL,
           amount DECIMAL(10, 2) NOT NULL,
-          "paymentMethod" "PaymentMethod" NOT NULL,
+          "paymentMethodId" TEXT NOT NULL,
           "paymentStatus" "PaymentStatus" NOT NULL DEFAULT 'COMPLETED',
           "transactionId" TEXT,
           reference TEXT,
           notes TEXT,
           "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-          CONSTRAINT "payments_orderId_fkey" FOREIGN KEY ("orderId") REFERENCES orders(id) ON DELETE CASCADE
+          CONSTRAINT "payments_orderId_fkey" FOREIGN KEY ("orderId") REFERENCES orders(id) ON DELETE CASCADE,
+          CONSTRAINT "payments_paymentMethodId_fkey" FOREIGN KEY ("paymentMethodId") REFERENCES payment_methods(id) ON DELETE RESTRICT
         )
       `)
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "payments_orderId_idx" ON payments("orderId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "payments_paymentMethodId_idx" ON payments("paymentMethodId")
       `)
 
       // Create inventory table
@@ -594,32 +680,7 @@ export class TenantDatabaseManager {
         CREATE INDEX IF NOT EXISTS "inventory_productId_idx" ON inventory("productId")
       `)
 
-      // Create InventoryTransactionType enum
-      await pool.query(`
-        DO $$ BEGIN
-          CREATE TYPE "InventoryTransactionType" AS ENUM ('IN', 'OUT');
-        EXCEPTION
-          WHEN duplicate_object THEN null;
-        END $$;
-      `)
 
-      // Create AttendanceStatus enum
-      await pool.query(`
-        DO $$ BEGIN
-          CREATE TYPE "AttendanceStatus" AS ENUM (
-            'PRESENT',
-            'ABSENT',
-            'LATE',
-            'SICK_LEAVE',
-            'VACATION',
-            'PERSONAL_LEAVE',
-            'HALF_DAY',
-            'EMERGENCY'
-          );
-        EXCEPTION
-          WHEN duplicate_object THEN null;
-        END $$;
-      `)
 
       // Create inventory_transactions table
       await pool.query(`
@@ -780,7 +841,51 @@ export class TenantDatabaseManager {
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "inventory_transactions_variantCombinationId_idx" ON inventory_transactions("variantCombinationId")
       `)
+
+
+
+      // Seed default payment methods
+      // Check if source column exists (for existing databases that still have it)
+      const sourceColumnCheck = await pool.query(`
+        SELECT column_name 
+        FROM information_schema.columns 
+        WHERE table_name = 'payment_methods' AND column_name = 'source'
+      `)
       
+      const hasSourceColumn = sourceColumnCheck.rows.length > 0
+      
+      if (hasSourceColumn) {
+        // For existing databases that still have the source column
+        await pool.query(`
+          INSERT INTO payment_methods (id, name, source, "isCash", "isActive")
+          VALUES 
+            ('cash_001', 'Cash', 'INTERNAL', true, true),
+            ('cc_001', 'Credit Card', 'INTERNAL', false, true),
+            ('dc_001', 'Debit Card', 'INTERNAL', false, true),
+            ('mp_001', 'Mobile Payment', 'INTERNAL', false, true),
+            ('bt_001', 'Bank Transfer', 'INTERNAL', false, true),
+            ('check_001', 'Check', 'INTERNAL', false, true),
+            ('other_001', 'Other', 'INTERNAL', false, true)
+          ON CONFLICT (id) DO NOTHING
+        `)
+      } else {
+        // For new databases without the source column
+        await pool.query(`
+          INSERT INTO payment_methods (id, name, "isCash", "isActive")
+          VALUES 
+            ('cash_001', 'Cash', true, true),
+            ('cc_001', 'Credit Card', false, true),
+            ('dc_001', 'Debit Card', false, true),
+            ('mp_001', 'Mobile Payment', false, true),
+            ('bt_001', 'Bank Transfer', false, true),
+            ('check_001', 'Check', false, true),
+            ('other_001', 'Other', false, true)
+          ON CONFLICT (id) DO NOTHING
+        `)
+      }
+      
+      console.log('✅ Tax tables migration completed successfully')
+      console.log('✅ Payment methods seeded successfully')
       console.log('✅ Column migration completed successfully')
       console.log('✅ Tenant database tables created successfully')
     } catch (error) {

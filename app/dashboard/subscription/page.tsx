@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { useSession } from "next-auth/react"
+import { useRouter, useSearchParams } from "next/navigation"
 import {
   Card,
   CardContent,
@@ -32,6 +33,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import Script from "next/script"
+
+// Declare Midtrans Snap type
+declare global {
+  interface Window {
+    snap: any
+  }
+}
 
 interface SubscriptionInfo {
   tenant: {
@@ -58,7 +67,7 @@ interface SubscriptionInfo {
 const plans = [
   {
     name: "STARTER",
-    price: { monthly: 9.99, yearly: 99 },
+    price: { monthly: 99000, yearly: 990000 }, // IDR (no decimals)
     features: [
       "5 Users",
       "1 Store",
@@ -69,7 +78,7 @@ const plans = [
   },
   {
     name: "PROFESSIONAL",
-    price: { monthly: 29.99, yearly: 299 },
+    price: { monthly: 299000, yearly: 2990000 }, // IDR (no decimals)
     features: [
       "20 Users",
       "5 Stores",
@@ -81,7 +90,7 @@ const plans = [
   },
   {
     name: "ENTERPRISE",
-    price: { monthly: 99.99, yearly: 999 },
+    price: { monthly: 999000, yearly: 9990000 }, // IDR (no decimals)
     features: [
       "100 Users",
       "Unlimited Stores",
@@ -95,6 +104,8 @@ const plans = [
 ]
 
 export default function SubscriptionPage() {
+  const router = useRouter()
+  const searchParams = useSearchParams()
   const [tenantId, setTenantId] = useState<string | null>(null)
   const [subscriptionInfo, setSubscriptionInfo] = useState<SubscriptionInfo | null>(null)
   const [loading, setLoading] = useState(true)
@@ -105,6 +116,29 @@ export default function SubscriptionPage() {
   const [paymentMethod, setPaymentMethod] = useState("CREDIT_CARD")
   const [transactionId, setTransactionId] = useState("")
   const [amount, setAmount] = useState("")
+  const [snapLoaded, setSnapLoaded] = useState(false)
+
+  // Check for payment status in URL params
+  useEffect(() => {
+    const status = searchParams?.get('status')
+    if (status === 'success') {
+      toast.success('Payment successful!', {
+        description: 'Your subscription has been activated'
+      })
+      // Refresh subscription info
+      if (tenantId) {
+        fetchSubscriptionInfo()
+      }
+    } else if (status === 'error') {
+      toast.error('Payment failed', {
+        description: 'Please try again or contact support'
+      })
+    } else if (status === 'pending') {
+      toast.info('Payment pending', {
+        description: 'Waiting for payment confirmation'
+      })
+    }
+  }, [searchParams, tenantId])
 
   useEffect(() => {
     const fetchTenant = async () => {
@@ -207,56 +241,224 @@ export default function SubscriptionPage() {
   }
 
   const handleActivateOrUpgrade = async () => {
-    if (!subscriptionInfo || !amount) {
-      toast.error("Please enter payment amount")
+    if (!subscriptionInfo || !amount || !selectedPlan) {
+      toast.error("Please select a plan and enter amount")
+      return
+    }
+
+    if (!snapLoaded || !window.snap) {
+      toast.error("Payment system not ready. Please refresh the page.")
       return
     }
 
     setLoading(true)
     try {
-      const isUpgrade = subscriptionInfo.tenant.status === "ACTIVE"
-      const endpoint = isUpgrade ? "PUT" : "POST"
-      
-      const body = isUpgrade
-        ? {
-            tenantId: subscriptionInfo.tenant.id,
-            plan: selectedPlan,
-            billingCycle,
-          }
-        : {
-            tenantId: subscriptionInfo.tenant.id,
-            paymentMethod,
-            transactionId,
-            amount: parseFloat(amount),
-            billingCycle,
-          }
-
-      const response = await fetch("/api/subscription", {
-        method: endpoint,
+      // Create payment transaction with Midtrans
+      const response = await fetch("/api/subscription/payment/create", {
+        method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({
+          tenantId: subscriptionInfo.tenant.id,
+          plan: selectedPlan,
+          billingCycle,
+          amount: parseFloat(amount),
+        }),
       })
 
       const data = await response.json()
 
-      if (response.ok) {
-        toast.success(isUpgrade ? "Plan updated successfully!" : "Subscription activated successfully!")
-        setShowPaymentDialog(false)
-        fetchSubscriptionInfo()
+      if (response.ok && data.token) {
+        const orderId = data.orderId
+        
+        // Open Midtrans Snap popup
+        window.snap.pay(data.token, {
+          onSuccess: async function(result: any) {
+            console.log('Payment success:', result)
+            setShowPaymentDialog(false)
+            
+            // Immediately check payment status and activate subscription
+            await checkPaymentStatusAndActivate(orderId)
+          },
+          onPending: async function(result: any) {
+            console.log('Payment pending:', result)
+            toast.info("Payment Pending", {
+              description: "Please complete your payment",
+            })
+            
+            // Still check status - some payments complete quickly
+            setTimeout(() => checkPaymentStatusAndActivate(orderId), 5000)
+          },
+          onError: function(result: any) {
+            console.log('Payment error:', result)
+            toast.error("Payment Failed", {
+              description: "Please try again or contact support",
+            })
+            setLoading(false)
+            setShowPaymentDialog(false)
+          },
+          onClose: function() {
+            console.log('Payment popup closed')
+            setLoading(false)
+          }
+        })
       } else {
-        toast.error(data.error || "Operation failed")
+        toast.error(data.error || "Failed to initialize payment")
+        setLoading(false)
       }
     } catch (error) {
-      toast.error("An error occurred")
-    } finally {
+      console.error('Payment error:', error)
+      toast.error("An error occurred while processing payment")
+      setLoading(false)
+    }
+  }
+
+  // New function to check payment status and activate immediately
+  const checkPaymentStatusAndActivate = async (orderId: string) => {
+    try {
+      setLoading(true)
+      
+      console.log("🔍 Checking payment status for:", orderId)
+      
+      // Poll Midtrans API to get real-time status
+      const statusResponse = await fetch(
+        `/api/subscription/payment/status?orderId=${orderId}`,
+        { method: "GET" }
+      )
+
+      if (!statusResponse.ok) {
+        throw new Error("Failed to check payment status")
+      }
+
+      const statusData = await statusResponse.json()
+      
+      console.log("📊 Payment status:", statusData.transactionStatus)
+      
+      if (statusData.transactionStatus === "settlement" || 
+          statusData.transactionStatus === "capture") {
+        
+        // Payment successful - activate subscription immediately
+        toast.success("Payment Successful!", {
+          description: "Activating your subscription...",
+        })
+        
+        console.log("⚡ Activating subscription immediately...")
+        
+        // Trigger subscription activation
+        const activateResponse = await fetch("/api/subscription/activate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ orderId }),
+        })
+        
+        if (activateResponse.ok) {
+          const activateData = await activateResponse.json()
+          
+          toast.success("Subscription Activated!", {
+            description: "Your subscription is now active",
+          })
+          
+          console.log("✅ Subscription activated:", activateData.subscription)
+          
+          // Refresh subscription data
+          await fetchSubscriptionInfo()
+          setLoading(false)
+        } else {
+          const error = await activateResponse.json()
+          throw new Error(error.error || "Failed to activate subscription")
+        }
+      } else if (statusData.transactionStatus === "pending") {
+        // Still pending - keep polling
+        toast.info("Processing Payment", {
+          description: "Please wait while we confirm your payment...",
+        })
+        
+        console.log("⏳ Payment still pending, polling...")
+        
+        // Poll again after 3 seconds (max 5 attempts)
+        let attempts = 0
+        const maxAttempts = 5
+        
+        const pollInterval = setInterval(async () => {
+          attempts++
+          
+          console.log(`🔄 Poll attempt ${attempts}/${maxAttempts}`)
+          
+          if (attempts >= maxAttempts) {
+            clearInterval(pollInterval)
+            toast.info("Payment Processing", {
+              description: "Your payment is being processed. This may take a few minutes.",
+            })
+            setLoading(false)
+            return
+          }
+          
+          try {
+            const recheckResponse = await fetch(
+              `/api/subscription/payment/status?orderId=${orderId}`
+            )
+            const recheckData = await recheckResponse.json()
+            
+            console.log(`📊 Poll ${attempts} status:`, recheckData.transactionStatus)
+            
+            if (recheckData.transactionStatus === "settlement" || 
+                recheckData.transactionStatus === "capture") {
+              clearInterval(pollInterval)
+              
+              console.log("⚡ Payment confirmed, activating...")
+              
+              // Activate subscription
+              const activateResponse = await fetch("/api/subscription/activate", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ orderId }),
+              })
+              
+              if (activateResponse.ok) {
+                toast.success("Subscription Activated!")
+                await fetchSubscriptionInfo()
+              }
+              
+              setLoading(false)
+            }
+          } catch (error) {
+            console.error("Poll error:", error)
+          }
+        }, 3000) // Poll every 3 seconds
+      } else {
+        // Failed or other status
+        toast.error("Payment Failed", {
+          description: `Status: ${statusData.transactionStatus}`,
+        })
+        setLoading(false)
+      }
+    } catch (error: any) {
+      console.error("❌ Error checking payment status:", error)
+      toast.error("Error", {
+        description: "Failed to verify payment. Please check your subscription page.",
+      })
       setLoading(false)
     }
   }
 
   
   return (
+    <>
+      {/* Load Midtrans Snap script */}
+      <Script
+        src={process.env.NEXT_PUBLIC_MIDTRANS_SNAP_URL || "https://app.sandbox.midtrans.com/snap/snap.js"}
+        data-client-key={process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY}
+        strategy="lazyOnload"
+        onLoad={() => {
+          console.log('Midtrans Snap loaded')
+          setSnapLoaded(true)
+        }}
+        onError={() => {
+          console.error('Failed to load Midtrans Snap')
+          toast.error('Failed to load payment system')
+        }}
+      />
 
-    <div className="@container/main flex flex-1 flex-col gap-4 p-4 md:p-6">      
+      <div className="@container/main flex flex-1 flex-col gap-4 p-4 md:p-6">      
     {!tenantId ? (
         <div className="flex items-center justify-center h-[60vh]">
           <div className="text-center space-y-4">
@@ -278,6 +480,13 @@ export default function SubscriptionPage() {
               Manage your subscription plan and billing
             </p>
           </div>
+          <Button
+            variant="outline"
+            onClick={() => router.push('/dashboard/payments')}
+          >
+            <IconCreditCard className="size-4 mr-2" />
+            Payment History
+          </Button>
         </div>
 
         {/* Current Subscription Status */}
@@ -317,7 +526,7 @@ export default function SubscriptionPage() {
                   <div>
                     <p className="text-sm text-muted-foreground">Amount</p>
                     <p className="font-semibold">
-                      ${subscriptionInfo.subscription.amount} {subscriptionInfo.subscription.currency}
+                      Rp {Number(subscriptionInfo.subscription.amount).toLocaleString('id-ID')}
                     </p>
                   </div>
                   <div>
@@ -369,7 +578,7 @@ export default function SubscriptionPage() {
                     )}
                   </CardTitle>
                   <CardDescription className="text-2xl font-bold">
-                    ${billingCycle === "MONTHLY" ? plan.price.monthly : plan.price.yearly}
+                    Rp {(billingCycle === "MONTHLY" ? plan.price.monthly : plan.price.yearly).toLocaleString('id-ID')}
                     <span className="text-sm font-normal text-muted-foreground">
                       /{billingCycle === "MONTHLY" ? "month" : "year"}
                     </span>
@@ -415,45 +624,31 @@ export default function SubscriptionPage() {
               {subscriptionInfo?.tenant.status === "ACTIVE" ? "Upgrade Plan" : "Activate Subscription"}
             </DialogTitle>
             <DialogDescription>
-              Complete payment to {subscriptionInfo?.tenant.status === "ACTIVE" ? "upgrade to" : "activate"} the {selectedPlan} plan
+              You will be redirected to Midtrans secure payment page to complete payment for the {selectedPlan} plan
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label htmlFor="amount">Amount *</Label>
-              <Input
-                id="amount"
-                type="number"
-                step="0.01"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                required
-              />
+            <div className="p-4 border rounded-lg bg-muted">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-sm font-medium">Plan</span>
+                <span className="text-sm">{selectedPlan}</span>
+              </div>
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-sm font-medium">Billing Cycle</span>
+                <span className="text-sm">{billingCycle}</span>
+              </div>
+              <Separator className="my-2" />
+              <div className="flex items-center justify-between">
+                <span className="text-base font-semibold">Total Amount</span>
+                <span className="text-base font-semibold">Rp {parseFloat(amount).toLocaleString('id-ID')}</span>
+              </div>
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="paymentMethod">Payment Method *</Label>
-              <Select value={paymentMethod} onValueChange={setPaymentMethod}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="CREDIT_CARD">Credit Card</SelectItem>
-                  <SelectItem value="DEBIT_CARD">Debit Card</SelectItem>
-                  <SelectItem value="BANK_TRANSFER">Bank Transfer</SelectItem>
-                  <SelectItem value="MOBILE_PAYMENT">Mobile Payment</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="transactionId">Transaction ID (Optional)</Label>
-              <Input
-                id="transactionId"
-                value={transactionId}
-                onChange={(e) => setTransactionId(e.target.value)}
-              />
+            <div className="text-sm text-muted-foreground space-y-2">
+              <p>✓ Secure payment powered by Midtrans</p>
+              <p>✓ Multiple payment methods available</p>
+              <p>✓ Instant activation upon successful payment</p>
             </div>
           </div>
 
@@ -465,12 +660,14 @@ export default function SubscriptionPage() {
             >
               Cancel
             </Button>
-            <Button onClick={handleActivateOrUpgrade} disabled={loading}>
-              {loading ? "Processing..." : "Confirm Payment"}
+            <Button onClick={handleActivateOrUpgrade} disabled={loading || !snapLoaded}>
+              <IconCreditCard className="size-4 mr-2" />
+              {loading ? "Processing..." : "Pay with Midtrans"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
+    </>
   )
 }

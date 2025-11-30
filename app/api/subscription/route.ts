@@ -60,11 +60,68 @@ export async function GET(req: Request) {
       ? Math.ceil((tenant.trialEndsAt.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
       : 0
 
+    // Check if subscription is actually expired based on dates
+    let subscriptionStatus = subscription?.status
+    let isSubscriptionExpired = false
+    let daysUntilSubscriptionExpiry = 0
+    
+    if (subscription) {
+      // Check if endDate or nextBillingDate has passed
+      const endDate = subscription.endDate ? new Date(subscription.endDate) : null
+      const nextBillingDate = subscription.nextBillingDate ? new Date(subscription.nextBillingDate) : null
+      
+      if (endDate && endDate < now) {
+        isSubscriptionExpired = true
+        subscriptionStatus = 'EXPIRED'
+        daysUntilSubscriptionExpiry = Math.ceil((endDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
+      } else if (nextBillingDate && nextBillingDate < now && subscription.status === 'ACTIVE') {
+        // If next billing date passed but status still ACTIVE, it might be past due
+        subscriptionStatus = 'PAST_DUE'
+      }
+      
+      // Calculate days until expiry
+      if (endDate) {
+        daysUntilSubscriptionExpiry = Math.ceil((endDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
+      }
+    }
+
+    // Determine effective tenant status based on subscription and trial
+    let effectiveTenantStatus = tenant.status
+    let tenantIsActive = false
+    
+    // Check if tenant should be considered active
+    if (tenant.status === 'ACTIVE') {
+      // If tenant status is ACTIVE, check if subscription is valid
+      if (subscription && !isSubscriptionExpired) {
+        tenantIsActive = true
+      } else if (!subscription && !trialEnded) {
+        // No subscription but trial is still active
+        tenantIsActive = true
+      } else {
+        // Subscription expired or trial ended
+        effectiveTenantStatus = 'SUSPENDED'
+        tenantIsActive = false
+      }
+    } else if (tenant.status === 'TRIAL') {
+      // Trial mode - check if trial ended
+      if (trialEnded) {
+        effectiveTenantStatus = 'SUSPENDED'
+        tenantIsActive = false
+      } else {
+        tenantIsActive = true
+      }
+    } else {
+      // SUSPENDED, CANCELLED, etc.
+      tenantIsActive = false
+    }
+
     return NextResponse.json({
       tenant: {
         id: tenant.id,
         name: tenant.name,
-        status: tenant.status,
+        status: effectiveTenantStatus, // Calculated effective status
+        actualStatus: tenant.status, // Original database status
+        isActive: tenantIsActive, // Boolean flag for easy checking
         plan: tenant.plan,
         trialEndsAt: tenant.trialEndsAt,
         isTrialMode,
@@ -73,7 +130,8 @@ export async function GET(req: Request) {
       },
       subscription: subscription ? {
         id: subscription.id,
-        status: subscription.status,
+        status: subscriptionStatus, // Use calculated status instead of database status
+        actualStatus: subscription.status, // Keep original status for reference
         plan: subscription.plan,
         amount: subscription.amount,
         currency: subscription.currency,
@@ -81,6 +139,8 @@ export async function GET(req: Request) {
         startDate: subscription.startDate,
         endDate: subscription.endDate,
         nextBillingDate: subscription.nextBillingDate,
+        isExpired: isSubscriptionExpired,
+        daysUntilExpiry: daysUntilSubscriptionExpiry,
       } : null,
     })
   } catch (error) {

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/app/api/auth/[...nextauth]/route"
 import { getTenantClient } from "@/lib/tenant-context"
+import { validateTenantSubscription } from "@/lib/subscription-validator"
 
 // GET - List orders with pagination and search
 export async function GET(req: Request) {
@@ -129,7 +130,11 @@ export async function GET(req: Request) {
             },
           },
         },
-        payments: true,
+        payments: {
+          include: {
+            paymentMethod: true
+          }
+        },  
         _count: {
           select: {
             items: true,
@@ -207,6 +212,32 @@ export async function POST(req: Request) {
       return NextResponse.json(
         { error: "Tenant ID is required" },
         { status: 400 }
+      )
+    }
+
+    // **SUBSCRIPTION VALIDATION: Check if tenant can create orders**
+    const subscriptionValidation = await validateTenantSubscription(tenantId)
+    
+    if (!subscriptionValidation.isValid) {
+      return NextResponse.json(
+        {
+          error: "Subscription validation failed",
+          reason: subscriptionValidation.reason,
+          code: "SUBSCRIPTION_EXPIRED",
+          details: {
+            isTrialPeriod: subscriptionValidation.isTrialPeriod,
+            hasSubscription: !!subscriptionValidation.subscription,
+            tenantStatus: subscriptionValidation.tenant?.status,
+          },
+        },
+        { status: 403 }
+      )
+    }
+
+    // Log warning if subscription is expiring soon
+    if (subscriptionValidation.daysRemaining && subscriptionValidation.daysRemaining <= 7) {
+      console.warn(
+        `⚠️ Tenant ${tenantId} subscription expires in ${subscriptionValidation.daysRemaining} days`
       )
     }
 
@@ -446,7 +477,14 @@ export async function POST(req: Request) {
       }
     }
 
-    return NextResponse.json(order, { status: 201 })
+    // Return order with subscription warning if needed
+    return NextResponse.json({
+      ...order,
+      subscriptionWarning: subscriptionValidation.daysRemaining && subscriptionValidation.daysRemaining <= 7
+        ? `${subscriptionValidation.isTrialPeriod ? 'Trial' : 'Subscription'} expires in ${subscriptionValidation.daysRemaining} days`
+        : null,
+      isGracePeriod: subscriptionValidation.gracePeriodDays !== undefined,
+    }, { status: 201 })
   } catch (error: any) {
     console.error("Error creating order:", error)
     return NextResponse.json(

@@ -27,6 +27,7 @@ model User {
   sessions      Session[]
   tenantMembers TenantMember[]
   createdTenants Tenant[] @relation("TenantOwner")
+  apiTokens     ApiToken[]
   
   @@map("users")
 }
@@ -139,12 +140,35 @@ model Tenant {
   databaseServer  DatabaseServer? @relation(fields: [databaseServerId], references: [id])
   members         TenantMember[]
   subscriptions   Subscription[]
+  payments        Payment[]
+  apiTokens       ApiToken[]
   
   @@index([slug])
   @@index([ownerId])
   @@index([status])
   @@index([databaseServerId])
   @@map("tenants")
+}
+
+model ApiToken {
+  id          String    @id @default(cuid())
+  name        String    // Descriptive name for the token (e.g., "POS Terminal 1")
+  token       String    @unique // Hashed token value
+  tenantId    String
+  userId      String    // User who created the token
+  scope       String    @default("sync:read") // Permissions scope (e.g., "sync:read", "sync:write")
+  expiresAt   DateTime? // Optional expiration date
+  lastUsedAt  DateTime? // Track last usage
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([tenantId])
+  @@index([userId])
+  @@index([token])
+  @@map("api_tokens")
 }
 
 model TenantMember {
@@ -197,6 +221,40 @@ model Subscription {
   @@index([tenantId])
   @@index([status])
   @@map("subscriptions")
+}
+
+model Payment {
+  id                String        @id @default(cuid())
+  orderId           String        @unique
+  tenantId          String
+  amount            Decimal       @db.Decimal(10, 2)
+  currency          String        @default("IDR")
+  status            PaymentStatus @default(PENDING)
+  
+  // Payment details
+  paymentMethod     String        // MIDTRANS, CREDIT_CARD, etc
+  transactionId     String?       // Midtrans transaction ID or Snap token
+  referenceNumber   String?       // Bank reference or external payment ID
+  
+  // Midtrans specific
+  paymentType       String?       // credit_card, bank_transfer, gopay, etc
+  vaNumber          String?       // Virtual account number if applicable
+  
+  // Metadata
+  metadata          Json?         // Store additional data (plan, billingCycle, etc)
+  
+  // Timestamps
+  paidAt            DateTime?
+  expiredAt         DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  
+  tenant            Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  
+  @@index([tenantId])
+  @@index([orderId])
+  @@index([status])
+  @@map("payments")
 }
 
 model AuditLog {
@@ -263,3 +321,11 @@ enum BillingCycle {
   YEARLY
 }
 
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  SUCCESS
+  FAILED
+  EXPIRED
+  CANCELLED
+}

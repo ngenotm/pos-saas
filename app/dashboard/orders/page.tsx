@@ -255,7 +255,7 @@ export default function OrdersPage() {
         body: JSON.stringify({
           tenantId,
           amount: parseFloat(paymentAmount),
-          paymentMethod,
+          paymentMethodId: paymentMethod,
           transactionId: transactionId || null,
           notes: paymentNotes || null,
           isRefund,

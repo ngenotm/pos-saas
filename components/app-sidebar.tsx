@@ -28,7 +28,11 @@ import {
   IconUsersGroup,
   IconClockHour4,
   IconTag,
+  IconKey,
+  IconReceipt2,
+  IconWallet,
 } from "@tabler/icons-react"
+import { useLocaleContext } from './locale-provider'
 
 import { NavDocuments } from "@/components/nav-documents"
 import { NavMain } from "@/components/nav-main"
@@ -42,6 +46,7 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarRail,
 } from "@/components/ui/sidebar"
 
 const data = {
@@ -102,6 +107,16 @@ const data = {
       icon: IconTag,
     },
     {
+      title: "Taxes",
+      url: "/dashboard/taxes",
+      icon: IconReceipt2,
+    },
+    {
+      title: "Payment Methods",
+      url: "/dashboard/payment-methods",
+      icon: IconWallet,
+    },
+    {
       title: "Inventory",
       url: "/dashboard/inventory",
       icon: IconPackageImport,
@@ -122,9 +137,19 @@ const data = {
       icon: IconDeviceDesktop,
     },
     {
+      title: "API Tokens",
+      url: "/dashboard/api-tokens",
+      icon: IconKey,
+    },
+    {
       title: "Subscription",
       url: "/dashboard/subscription",
       icon: IconCreditCard,
+    },
+    {
+      title: "Payments",
+      url: "/dashboard/payments",
+      icon: IconReceipt,
     }           
   ],
   navClouds: [
@@ -215,8 +240,11 @@ export function AppSidebar({ user, ...props }: React.ComponentProps<typeof Sideb
   user?: {
     name?: string | null
     email?: string | null
+    role?: string | null
   }
 }) {
+  const { t } = useLocaleContext()
+  
   // Use provided user or fallback to default
   const userData = {
     name: user?.name || "User",
@@ -224,8 +252,107 @@ export function AppSidebar({ user, ...props }: React.ComponentProps<typeof Sideb
     avatar: "/avatars/shadcn.jpg",
   }
 
+  // Create translated navigation data
+  const translatedNavMain = [
+    {
+      title: t('navigation.dashboard'),
+      url: "/dashboard",
+      icon: IconDashboard,
+    },
+    {
+      title: "Stores",
+      url: "/dashboard/stores",
+      icon: IconBuilding,
+    },
+    {
+      title: t('navigation.customers'),
+      url: "/dashboard/customers",
+      icon: IconUsers,
+    },
+    {
+      title: t('navigation.employees'),
+      url: "/dashboard/employees",
+      icon: IconId,
+    },
+    {
+      title: "Team Members",
+      url: "/dashboard/members",
+      icon: IconUsersGroup,
+    },
+    {
+      title: "Attendance",
+      url: "/dashboard/attendance",
+      icon: IconClockHour4,
+    },
+    {
+      title: t('navigation.categories'),
+      url: "/dashboard/categories",
+      icon: IconListDetails,
+    },
+    {
+      title: t('navigation.products'),
+      url: "/dashboard/products",
+      icon: IconPackage,
+    },
+    {
+      title: "Master Variants",
+      url: "/dashboard/master-variants",
+      icon: IconAdjustments,
+    },
+    {
+      title: t('navigation.variants'),
+      url: "/dashboard/product-variants",
+      icon: IconTag,
+    },
+    {
+      title: t('navigation.taxes'),
+      url: "/dashboard/taxes",
+      icon: IconReceipt2,
+    },
+    {
+      title: "Payment Methods",
+      url: "/dashboard/payment-methods",
+      icon: IconWallet,
+    },
+    {
+      title: t('navigation.inventory'),
+      url: "/dashboard/inventory",
+      icon: IconPackageImport,
+    },
+    {
+      title: "Stock Adjustment",
+      url: "/dashboard/stock-adjustment",
+      icon: IconAdjustments,
+    },
+    {
+      title: t('navigation.orders'),
+      url: "/dashboard/orders",
+      icon: IconReceipt,
+    },
+    {
+      title: "POS Devices",
+      url: "/dashboard/pos-devices",
+      icon: IconDeviceDesktop,
+    },
+    {
+      title: "API Tokens",
+      url: "/dashboard/api-tokens",
+      icon: IconKey,
+    },
+    {
+      title: "Subscription",
+      url: "/dashboard/subscription",
+      icon: IconCreditCard,
+    },
+    {
+      title: "Payments",
+      url: "/dashboard/payments",
+      icon: IconReceipt,
+    }           
+  ]
+
   return (
-    <Sidebar collapsible="offcanvas" {...props}>
+    <Sidebar collapsible="icon" {...props}>
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
@@ -242,13 +369,14 @@ export function AppSidebar({ user, ...props }: React.ComponentProps<typeof Sideb
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        <NavMain items={data.navMain} />
+        <NavMain items={translatedNavMain} />
         <NavDocuments items={data.documents} />
         <NavSecondary items={data.navSecondary} className="mt-auto" />
       </SidebarContent>
       <SidebarFooter>
         <NavUser user={userData} />
       </SidebarFooter>
+      <SidebarRail />
     </Sidebar>
   )
 }

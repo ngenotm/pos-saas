@@ -22,7 +22,7 @@ export async function POST(
     const {
       tenantId,
       amount,
-      paymentMethod,
+      paymentMethodId,
       paymentStatus: inputPaymentStatus = 'COMPLETED',
       transactionId,
       reference,
@@ -44,9 +44,9 @@ export async function POST(
       )
     }
 
-    if (!paymentMethod) {
+    if (!paymentMethodId) {
       return NextResponse.json(
-        { error: "Payment method is required" },
+        { error: "Payment method ID is required" },
         { status: 400 }
       )
     }
@@ -110,7 +110,7 @@ export async function POST(
       data: {
         orderId: params.id,
         amount: finalAmount,
-        paymentMethod,
+        paymentMethodId,
         paymentStatus: 'COMPLETED', // Each payment transaction is COMPLETED when made
         transactionId,
         reference,
