@@ -7,9 +7,9 @@
     "build": "next build --turbopack",
     "start": "next start",
     "lint": "eslint",
-    "migrate:variant-combinations": "node --loader ts-node/esm scripts/migrate-variant-combinations.ts",
-    "migrate:tax-tables": "npx tsx scripts/migrate-tax-tables.ts",
-    "migrate:tax-tables:rollback": "npx tsx scripts/migrate-tax-tables.ts --rollback"
+    "migrate:quantity-discounts": "npx tsx scripts/add-quantity-discounts-table.ts",
+    "migrate:quantity-discount-amounts": "npx tsx scripts/add-quantity-discount-amounts-table.ts",
+    "migrate:partial-quantity-fixed-price": "npx tsx scripts/add-partial-quantity-fixed-price-tables.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

@@ -29,7 +29,7 @@ import {
   IconChevronLeft,
   IconChevronRight,
 } from "@tabler/icons-react"
-import { TaxForm } from "@/components/tax-form"
+import { TaxForm } from "@/components/tenant/taxes/tax-form"
 
 interface Tax {
   id: string

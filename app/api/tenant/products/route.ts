@@ -72,6 +72,11 @@ export async function GET(req: Request) {
             name: true,
           },
         },
+        productTaxes: {
+          include: {
+            tax: true
+          }
+        },
         inventory: storeId ? {
           where: {
             storeId: storeId
@@ -187,7 +192,7 @@ export async function POST(req: Request) {
       weight,
       weightUnit,
       taxable,
-      taxRate,
+      taxIds, // Tax relationships through ProductTax join table
       isActive,
     } = body
 
@@ -250,7 +255,7 @@ export async function POST(req: Request) {
       )
     }
 
-    // Create product
+    // Create product with tax relationships
     const product = await tenantDb.product.create({
       data: {
         categoryId: categoryId || null,
@@ -270,11 +275,21 @@ export async function POST(req: Request) {
         weight: weight ? parseFloat(weight) : null,
         weightUnit: weightUnit || 'kg',
         taxable: taxable !== undefined ? taxable : true,
-        taxRate: taxRate ? parseFloat(taxRate) : null,
         isActive: isActive !== undefined ? isActive : true,
+        // Create tax relationships if taxIds provided
+        productTaxes: taxIds && Array.isArray(taxIds) && taxIds.length > 0 ? {
+          create: taxIds.map((taxId: string) => ({
+            taxId: taxId
+          }))
+        } : undefined,
       },
       include: {
         category: true,
+        productTaxes: {
+          include: {
+            tax: true
+          }
+        }
       },
     })
 

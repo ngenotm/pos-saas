@@ -12,7 +12,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import { Badge } from "@/components/ui/badge"
 import { toast } from "sonner"
+import { IconX, IconPlus, IconChevronDown } from "@tabler/icons-react"
 
 interface ProductFormProps {
   product?: any
@@ -26,10 +28,22 @@ interface Category {
   isActive: boolean
 }
 
+interface Tax {
+  id: string
+  name: string
+  amount: number
+  type: 'INCLUDE' | 'EXCLUDE'
+  isActive: boolean
+}
+
 export function ProductForm({ product, tenantId, onSuccess }: ProductFormProps) {
   const [loading, setLoading] = useState(false)
   const [loadingCategories, setLoadingCategories] = useState(true)
+  const [loadingTaxes, setLoadingTaxes] = useState(true)
   const [categories, setCategories] = useState<Category[]>([])
+  const [availableTaxes, setAvailableTaxes] = useState<Tax[]>([])
+  const [selectedTaxes, setSelectedTaxes] = useState<Tax[]>([])
+  const [taxDropdownOpen, setTaxDropdownOpen] = useState(false)
   const [formData, setFormData] = useState({
     sku: product?.sku || "",
     barcode: product?.barcode || "",
@@ -45,7 +59,6 @@ export function ProductForm({ product, tenantId, onSuccess }: ProductFormProps) 
     weight: product?.weight || "",
     weightUnit: product?.weightUnit || "kg",
     taxable: product?.taxable ?? true,
-    taxRate: product?.taxRate || "",
     trackInventory: product?.trackInventory ?? true,
     isActive: product?.isActive ?? true,
   })
@@ -67,10 +80,17 @@ export function ProductForm({ product, tenantId, onSuccess }: ProductFormProps) 
       weight: product?.weight || "",
       weightUnit: product?.weightUnit || "kg",
       taxable: product?.taxable ?? true,
-      taxRate: product?.taxRate || "",
       trackInventory: product?.trackInventory ?? true,
       isActive: product?.isActive ?? true,
     })
+
+    // Set selected taxes from product relationships
+    if (product?.productTaxes) {
+      const productTaxes = product.productTaxes.map((pt: any) => pt.tax)
+      setSelectedTaxes(productTaxes)
+    } else {
+      setSelectedTaxes([])
+    }
   }, [product])
 
   // Fetch categories
@@ -113,6 +133,55 @@ export function ProductForm({ product, tenantId, onSuccess }: ProductFormProps) 
     fetchCategories()
   }, [tenantId])
 
+  // Fetch taxes
+  useEffect(() => {
+    const fetchTaxes = async () => {
+      if (!tenantId || !formData.categoryId) {
+        setLoadingTaxes(false)
+        return
+      }
+
+      // Get store ID from first available store (you might need to modify this logic)
+      try {
+        setLoadingTaxes(true)
+        const storeResponse = await fetch(`/api/tenant/stores?tenantId=${tenantId}&limit=1`)
+        
+        if (storeResponse.ok) {
+          const storeData = await storeResponse.json()
+          const storeId = storeData.stores?.[0]?.id
+          
+          if (storeId) {
+            const taxResponse = await fetch(`/api/tenant/taxes?tenantId=${tenantId}&storeId=${storeId}&limit=1000&isActive=true`)
+            
+            if (taxResponse.ok) {
+              const taxData = await taxResponse.json()
+              setAvailableTaxes(taxData.taxes || [])
+            }
+          }
+        }
+      } catch (error) {
+        console.error("Error fetching taxes:", error)
+        setAvailableTaxes([])
+      } finally {
+        setLoadingTaxes(false)
+      }
+    }
+
+    fetchTaxes()
+  }, [tenantId, formData.categoryId])
+
+  // Tax management functions
+  const addTax = (tax: Tax) => {
+    if (!selectedTaxes.find(t => t.id === tax.id)) {
+      setSelectedTaxes([...selectedTaxes, tax])
+    }
+    setTaxDropdownOpen(false)
+  }
+
+  const removeTax = (taxId: string) => {
+    setSelectedTaxes(selectedTaxes.filter(t => t.id !== taxId))
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     
@@ -138,6 +207,7 @@ export function ProductForm({ product, tenantId, onSuccess }: ProductFormProps) 
         body: JSON.stringify({
           ...formData,
           tenantId: tenantId,
+          taxIds: selectedTaxes.map(tax => tax.id), // Send selected tax IDs
         }),
       })
 
@@ -353,15 +423,61 @@ export function ProductForm({ product, tenantId, onSuccess }: ProductFormProps) 
 
         {formData.taxable && (
           <div className="space-y-2 pl-6">
-            <Label htmlFor="taxRate">Tax Rate (%)</Label>
-            <Input
-              id="taxRate"
-              type="number"
-              step="0.01"
-              value={formData.taxRate}
-              onChange={(e) => handleChange("taxRate", e.target.value)}
-              disabled={loading}
-            />
+            <Label htmlFor="taxes">Product Taxes</Label>
+            
+            {/* Selected taxes display */}
+            {selectedTaxes.length > 0 && (
+              <div className="flex flex-wrap gap-2 mb-2">
+                {selectedTaxes.map((tax) => (
+                  <Badge
+                    key={tax.id}
+                    variant="secondary"
+                    className="cursor-pointer hover:bg-red-100"
+                    onClick={() => removeTax(tax.id)}
+                  >
+                    {tax.name} ({tax.amount}% {tax.type})
+                    <IconX className="ml-1 h-3 w-3" />
+                  </Badge>
+                ))}
+              </div>
+            )}
+
+            {/* Tax selection dropdown */}
+            <div className="relative">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setTaxDropdownOpen(!taxDropdownOpen)}
+                disabled={loading || loadingTaxes}
+                className="w-full justify-between"
+              >
+                {loadingTaxes ? "Loading taxes..." : "Select taxes"}
+                <IconChevronDown className="h-4 w-4" />
+              </Button>
+              
+              {taxDropdownOpen && (
+                <div className="absolute z-10 w-full mt-1 bg-white border rounded-md shadow-lg max-h-60 overflow-y-auto">
+                  {availableTaxes
+                    .filter(tax => !selectedTaxes.find(st => st.id === tax.id))
+                    .map((tax) => (
+                      <div
+                        key={tax.id}
+                        className="px-3 py-2 cursor-pointer hover:bg-gray-100"
+                        onClick={() => addTax(tax)}
+                      >
+                        <div className="font-medium">{tax.name}</div>
+                        <div className="text-sm text-gray-500">
+                          {tax.amount}% {tax.type}
+                        </div>
+                      </div>
+                    ))}
+                  
+                  {availableTaxes.filter(tax => !selectedTaxes.find(st => st.id === tax.id)).length === 0 && (
+                    <div className="px-3 py-2 text-gray-500">No taxes available</div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         )}
 

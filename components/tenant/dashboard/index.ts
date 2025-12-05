@@ -1,0 +1,1 @@
+export { TenantHeader } from './tenant-header'

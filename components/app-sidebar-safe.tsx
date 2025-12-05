@@ -20,6 +20,7 @@ import {
   IconKey,
   IconReceipt2,
   IconWallet,
+  IconPercentage,
 } from "@tabler/icons-react"
 
 import { NavDocuments } from "@/components/nav-documents"
@@ -76,6 +77,11 @@ const fallbackData = {
       title: "Categories",
       url: "/dashboard/categories",
       icon: IconListDetails,
+    },
+    {
+      title: "Promotions",
+      url: "/dashboard/promotions",
+      icon: IconPercentage,
     },
     {
       title: "Products",

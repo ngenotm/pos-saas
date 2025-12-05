@@ -40,6 +40,7 @@ import {
   IconFilter,
   IconX,
 } from "@tabler/icons-react"
+import { OrderPaymentForm } from "@/components/tenant/orders"
 
 interface OrderItem {
   id: string
@@ -59,7 +60,19 @@ interface OrderItem {
 interface Payment {
   id: string
   amount: number
-  paymentMethod: string
+  paymentMethod: {
+    id: string
+    name: string
+    isCash: boolean
+    isCashRounded: boolean
+    cashRoundPrecision: number
+    cashRoundMethod: string
+    isVoucher: boolean
+    isRounded: boolean
+    isActive: boolean
+    createdAt: string
+    updatedAt: string
+  }
   paymentStatus: string
   transactionId?: string
   reference?: string
@@ -127,11 +140,6 @@ export default function OrdersPage() {
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
   const [isDetailsDialogOpen, setIsDetailsDialogOpen] = useState(false)
   const [isPaymentDialogOpen, setIsPaymentDialogOpen] = useState(false)
-  const [paymentAmount, setPaymentAmount] = useState("")
-  const [paymentMethod, setPaymentMethod] = useState("CASH")
-  const [transactionId, setTransactionId] = useState("")
-  const [paymentNotes, setPaymentNotes] = useState("")
-  const [isRefund, setIsRefund] = useState(false)
 
   // Fetch current tenant
   useEffect(() => {
@@ -237,51 +245,11 @@ export default function OrdersPage() {
 
   const openPaymentDialog = (order: Order) => {
     setSelectedOrder(order)
-    const totalPaid = order.payments.reduce((sum, p) => sum + parseFloat(p.amount.toString()), 0)
-    const remaining = parseFloat(order.total.toString()) - totalPaid
-    setPaymentAmount(remaining.toFixed(2))
-    setIsRefund(false)
-    setPaymentNotes("")
     setIsPaymentDialogOpen(true)
   }
 
-  const handlePayment = async () => {
-    if (!selectedOrder || !tenantId) return
-
-    try {
-      const response = await fetch(`/api/tenant/orders/${selectedOrder.id}/payments`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          tenantId,
-          amount: parseFloat(paymentAmount),
-          paymentMethodId: paymentMethod,
-          transactionId: transactionId || null,
-          notes: paymentNotes || null,
-          isRefund,
-        }),
-      })
-
-      if (response.ok) {
-        const data = await response.json()
-        toast.success(isRefund ? "Refund recorded successfully" : "Payment recorded successfully", {
-          description: `Balance: $${data.balance.toFixed(2)}`,
-        })
-        setIsPaymentDialogOpen(false)
-        setPaymentAmount("")
-        setTransactionId("")
-        setPaymentNotes("")
-        setIsRefund(false)
-        fetchOrders(pagination.page)
-      } else {
-        const data = await response.json()
-        toast.error(isRefund ? "Failed to record refund" : "Failed to record payment", {
-          description: data.error,
-        })
-      }
-    } catch (error) {
-      toast.error(isRefund ? "Error recording refund" : "Error recording payment")
-    }
+  const handlePaymentSuccess = () => {
+    fetchOrders(pagination.page)
   }
 
   const handleRefund = (order: Order) => {
@@ -751,7 +719,7 @@ export default function OrdersPage() {
                           <span className="text-muted-foreground">Payment Methods:</span>
                           <div className="mt-1 font-medium">
                             {selectedOrder.payments && selectedOrder.payments.length > 0
-                              ? selectedOrder.payments.map(p => p.paymentMethod).join(', ')
+                              ? selectedOrder.payments.map(p => p.paymentMethod.name).join(', ')
                               : 'No payments yet'}
                           </div>
                         </div>
@@ -802,7 +770,7 @@ export default function OrdersPage() {
                                       {isRefund ? 'REFUND' : 'PAYMENT'}
                                     </Badge>
                                     <Badge variant="outline" className="text-xs">
-                                      {payment.paymentMethod}
+                                      {payment.paymentMethod.name}
                                     </Badge>
                                   </div>
                                   <div className="mt-2 text-sm text-muted-foreground space-y-1">
@@ -878,105 +846,13 @@ export default function OrdersPage() {
           </Dialog>
 
           {/* Payment Dialog */}
-          <Dialog open={isPaymentDialogOpen} onOpenChange={setIsPaymentDialogOpen}>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>{isRefund ? "Record Refund" : "Record Payment"}</DialogTitle>
-                <DialogDescription>
-                  Order #{selectedOrder?.orderNumber}
-                </DialogDescription>
-              </DialogHeader>
-              <div className="space-y-4">
-                {/* Balance Info */}
-                {selectedOrder && (
-                  <div className="bg-muted p-4 rounded-md space-y-2">
-                    <div className="flex justify-between text-sm">
-                      <span>Order Total:</span>
-                      <span className="font-medium">${parseFloat(selectedOrder.total.toString()).toFixed(2)}</span>
-                    </div>
-                    <div className="flex justify-between text-sm">
-                      <span>Total Paid:</span>
-                      <span className="font-medium">
-                        ${selectedOrder.payments.reduce((sum, p) => sum + parseFloat(p.amount.toString()), 0).toFixed(2)}
-                      </span>
-                    </div>
-                    <div className="flex justify-between text-sm font-bold border-t pt-2">
-                      <span>Balance:</span>
-                      <span>
-                        ${(parseFloat(selectedOrder.total.toString()) - 
-                           selectedOrder.payments.reduce((sum, p) => sum + parseFloat(p.amount.toString()), 0)).toFixed(2)}
-                      </span>
-                    </div>
-                  </div>
-                )}
-                
-                {/* Payment Type Toggle */}
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    variant={!isRefund ? "default" : "outline"}
-                    onClick={() => setIsRefund(false)}
-                    className="flex-1"
-                  >
-                    Payment
-                  </Button>
-                  <Button
-                    type="button"
-                    variant={isRefund ? "default" : "outline"}
-                    onClick={() => setIsRefund(true)}
-                    className="flex-1"
-                  >
-                    Refund
-                  </Button>
-                </div>
-
-                <div>
-                  <label className="text-sm font-medium">Amount</label>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    value={paymentAmount}
-                    onChange={(e) => setPaymentAmount(e.target.value)}
-                    placeholder="0.00"
-                  />
-                </div>
-                <div>
-                  <label className="text-sm font-medium">Payment Method</label>
-                  <select
-                    value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value)}
-                    className="w-full h-10 px-3 rounded-md border"
-                  >
-                    <option value="CASH">Cash</option>
-                    <option value="CREDIT_CARD">Credit Card</option>
-                    <option value="DEBIT_CARD">Debit Card</option>
-                    <option value="MOBILE_PAYMENT">Mobile Payment</option>
-                    <option value="BANK_TRANSFER">Bank Transfer</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="text-sm font-medium">Transaction ID (Optional)</label>
-                  <Input
-                    value={transactionId}
-                    onChange={(e) => setTransactionId(e.target.value)}
-                    placeholder="Transaction reference"
-                  />
-                </div>
-                <div>
-                  <label className="text-sm font-medium">Notes (Optional)</label>
-                  <Input
-                    value={paymentNotes}
-                    onChange={(e) => setPaymentNotes(e.target.value)}
-                    placeholder="Additional notes"
-                  />
-                </div>
-                <Button onClick={handlePayment} className="w-full">
-                  <IconCash className="mr-2 h-4 w-4" />
-                  {isRefund ? "Record Refund" : "Record Payment"}
-                </Button>
-              </div>
-            </DialogContent>
-          </Dialog>
+          <OrderPaymentForm
+            order={selectedOrder || undefined}
+            isOpen={isPaymentDialogOpen}
+            onClose={() => setIsPaymentDialogOpen(false)}
+            onSuccess={handlePaymentSuccess}
+            tenantId={tenantId}
+          />
         </>
       )}
     </div>

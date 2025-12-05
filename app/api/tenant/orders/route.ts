@@ -422,7 +422,7 @@ export async function POST(req: Request) {
           payments: {
             create: {
               amount: paymentAmount ? parseFloat(paymentAmount) : total, // Use provided amount or full total
-              paymentMethod: paymentMethod,
+              paymentMethodId: paymentMethod,
               paymentStatus: 'COMPLETED', // Each payment is COMPLETED when transaction succeeds
             }
           }

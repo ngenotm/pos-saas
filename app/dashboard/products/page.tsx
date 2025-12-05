@@ -30,7 +30,7 @@ import {
   IconChevronRight,
   IconSettings,
 } from "@tabler/icons-react"
-import { ProductForm } from "@/components/product-form"
+import { ProductForm } from "@/components/tenant/products/product-form"
 import { useRouter } from "next/navigation"
 import { useSelectedStore } from "@/hooks/use-selected-store"
 

@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/select"
 import { Checkbox } from "@/components/ui/checkbox"
 import { toast } from "sonner"
-import { useLocaleContext } from './locale-provider'
+import { useLocaleContext } from '@/components/locale-provider'
 
 interface Tax {
   id: string

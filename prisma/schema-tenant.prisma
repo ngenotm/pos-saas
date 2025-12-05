@@ -30,6 +30,7 @@ model Store {
   attendances EmployeeAttendance[]
   posDevices  PosDevice[]
   taxes       Tax[]
+  promotions  Promotion[]
   
   @@map("stores")
 }
@@ -98,6 +99,7 @@ model Category {
   parent      Category?  @relation("SubCategories", fields: [parentId], references: [id])
   children    Category[] @relation("SubCategories")
   products    Product[]
+  promotions  PromotionCategory[]  // Many-to-many relationship with promotions
 
   @@index([parentId])
   @@map("categories")
@@ -130,7 +132,6 @@ model Product {
   
   // Tax
   taxable     Boolean  @default(true)
-  taxRate     Decimal? @db.Decimal(5, 2)
   
   isActive    Boolean  @default(true)
   createdAt   DateTime @default(now())
@@ -144,6 +145,14 @@ model Product {
   variantDimensions ProductVariantDimension[]  // Variant dimensions (Size, Color, etc.)
   variantCombinations ProductVariantCombination[]  // Actual SKU combinations
   productTaxes ProductTax[]  // Many-to-many relationship with taxes
+  promotions  PromotionProduct[]  // Many-to-many relationship with promotions
+  
+  // Promotion condition relationships
+  promotionConditionsX PromotionCondition[] @relation("PromotionConditionProductX")  // Product X in Buy X Get Y
+  promotionConditionsY PromotionCondition[] @relation("PromotionConditionProductY")  // Product Y in Buy X Get Y
+  
+  // Partial quantity fixed price relationships
+  partialQuantityFixedPriceProducts PartialQuantityFixedPriceProduct[]
 
   @@index([categoryId])
   @@index([sku])
@@ -315,6 +324,7 @@ model Customer {
   updatedAt   DateTime @updatedAt
 
   orders      Order[]
+  promotionUsages PromotionUsage[]  // Track promotion usage per customer
 
   @@map("customers")
 }
@@ -358,6 +368,7 @@ model Order {
   posDevice   PosDevice?  @relation(fields: [posDeviceId], references: [id], onDelete: SetNull)
   items       OrderItem[]
   payments    Payment[]
+  promotionUsages PromotionUsage[]  // Track promotion usage per order
 
   @@index([storeId])
   @@index([customerId])
@@ -448,6 +459,206 @@ model Employee {
   orders      Order[]
 
   @@map("employees")
+}
+
+// ====================================
+// PROMOTION SYSTEM
+// ====================================
+
+model Promotion {
+  id              String   @id @default(cuid())
+  name            String
+  description     String?
+  promotionType   String   // One of the 12 promotion types
+  discountValue   Decimal  @db.Decimal(10,2)
+  discountType    String   // 'percentage' or 'fixed'
+  minQuantity     Int?
+  maxQuantity     Int?
+  minAmount       Decimal? @db.Decimal(10,2)
+  maxAmount       Decimal? @db.Decimal(10,2)
+  startDate       DateTime
+  endDate         DateTime
+  isActive        Boolean  @default(true)
+  maxUses         Int?
+  usageCount      Int      @default(0)
+  
+  // Relationships
+  storeId         String
+  store           Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  
+  // Product relationships for combination promotions
+  products        PromotionProduct[]
+  categories      PromotionCategory[]
+  
+  // Usage tracking
+  usages          PromotionUsage[]
+  
+  // Conditions for complex promotions (Buy X Get Y)
+  conditions      PromotionCondition[]
+  
+  // Quantity discount tiers
+  quantityDiscounts PromotionQuantityDiscount[]
+  
+  // Quantity discount amounts (fixed price discounts)
+  quantityDiscountAmounts PromotionQuantityDiscountAmount[]
+  
+  // Partial quantity fixed price promotions
+  partialQuantityFixedPrices PartialQuantityFixedPrice[]
+  
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([storeId])
+  @@index([promotionType])
+  @@index([startDate, endDate])
+  @@index([isActive])
+  @@map("promotions")
+}
+
+model PromotionProduct {
+  id           String    @id @default(cuid())
+  promotionId  String
+  productId    String
+  quantity     Int?      // For buy X get Y promotions
+  isRequired   Boolean   @default(false) // For combination promotions
+  isFree       Boolean   @default(false) // For free product promotions
+  
+  promotion    Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  product      Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  
+  createdAt    DateTime  @default(now())
+  
+  @@unique([promotionId, productId])
+  @@index([promotionId])
+  @@index([productId])
+  @@map("promotion_products")
+}
+
+model PromotionCategory {
+  id           String     @id @default(cuid())
+  promotionId  String
+  categoryId   String
+  
+  promotion    Promotion  @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  category     Category   @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  
+  createdAt    DateTime   @default(now())
+  
+  @@unique([promotionId, categoryId])
+  @@index([promotionId])
+  @@index([categoryId])
+  @@map("promotion_categories")
+}
+
+model PromotionUsage {
+  id           String    @id @default(cuid())
+  promotionId  String
+  orderId      String?   // If connected to orders
+  customerId   String?   // If you track customers
+  discountAmount Decimal @db.Decimal(10,2)
+  usedAt       DateTime  @default(now())
+  
+  promotion    Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  order        Order?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  customer     Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  
+  @@index([promotionId])
+  @@index([orderId])
+  @@index([customerId])
+  @@index([usedAt])
+  @@map("promotion_usages")
+}
+
+model PromotionCondition {
+  id              String    @id @default(cuid())
+  promotionId     String
+  productXId      String?   // Product X (required product)
+  operator        String    @default("greater_than_or_eql") // 'greater_than_or_eql', 'equal', 'greater_than'
+  quantityX       Decimal   @db.Decimal(10,2) // Required quantity of Product X
+  productYId      String?   // Product Y (free/discounted product)
+  quantityY       Decimal?  @db.Decimal(10,2) // Free/discounted quantity of Product Y
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  
+  promotion       Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  productX        Product?  @relation("PromotionConditionProductX", fields: [productXId], references: [id], onDelete: SetNull)
+  productY        Product?  @relation("PromotionConditionProductY", fields: [productYId], references: [id], onDelete: SetNull)
+  
+  @@index([promotionId])
+  @@index([productXId])
+  @@index([productYId])
+  @@index([isActive])
+  @@map("promotion_conditions")
+}
+
+model PromotionQuantityDiscount {
+  id              String    @id @default(cuid())
+  promotionId     String    // Link to promotion
+  quantity        Int       // Required quantity threshold
+  discountPercent Decimal   @db.Decimal(5,2) // Discount percentage (0-100)
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  
+  promotion       Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  
+  @@index([promotionId])
+  @@index([quantity])
+  @@index([isActive])
+  @@map("promotion_quantity_discounts")
+}
+
+model PromotionQuantityDiscountAmount {
+  id              String    @id @default(cuid())
+  promotionId     String    // Link to promotion
+  quantity        Int       // Required quantity threshold
+  discountPrice   Decimal   @db.Decimal(10,2) // Fixed discount amount
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  
+  promotion       Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  
+  @@index([promotionId])
+  @@index([quantity])
+  @@index([isActive])
+  @@map("promotion_quantity_discount_amounts")
+}
+
+model PartialQuantityFixedPrice {
+  id              String    @id @default(cuid())
+  promotionId     String    // Link to promotion
+  operator        String    @default("greater_than_or_eql") // 'greater_than_or_eql'
+  quantity        Int       // Quantity/Multiply
+  quantityAmt     Int       @default(0) // Max Quantity
+  fixedPrice      Decimal   @db.Decimal(10,2) // Fixed Price
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  
+  promotion       Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  products        PartialQuantityFixedPriceProduct[] // Many-to-many relationship with products
+  
+  @@index([promotionId])
+  @@index([quantity])
+  @@index([isActive])
+  @@map("partial_quantity_fixed_prices")
+}
+
+model PartialQuantityFixedPriceProduct {
+  id                        String    @id @default(cuid())
+  partialQuantityFixedPriceId String
+  productId                 String
+  createdAt                 DateTime  @default(now())
+  
+  partialQuantityFixedPrice PartialQuantityFixedPrice @relation(fields: [partialQuantityFixedPriceId], references: [id], onDelete: Cascade)
+  product                   Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  
+  @@unique([partialQuantityFixedPriceId, productId])
+  @@index([partialQuantityFixedPriceId])
+  @@index([productId])
+  @@map("partial_quantity_fixed_price_products")
 }
 
 model EmployeeAttendance {

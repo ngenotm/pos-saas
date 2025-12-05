@@ -120,6 +120,20 @@ interface OrderItem {
   subtotal: number
 }
 
+interface PaymentMethod {
+  id: string
+  name: string
+  isCash: boolean
+  isCashRounded: boolean
+  cashRoundPrecision: number
+  cashRoundMethod: string
+  isVoucher: boolean
+  isRounded: boolean
+  isActive: boolean
+  createdAt: string
+  updatedAt: string
+}
+
 export default function CreateOrderPage() {
   const router = useRouter()
   const selectedStoreId = useSelectedStore()
@@ -129,6 +143,7 @@ export default function CreateOrderPage() {
   const [customers, setCustomers] = useState<Customer[]>([])
   const [employees, setEmployees] = useState<Employee[]>([])
   const [posDevices, setPosDevices] = useState<PosDevice[]>([])
+  const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([])
   const [searchProduct, setSearchProduct] = useState("")
   const [searchCustomer, setSearchCustomer] = useState("")
   
@@ -145,7 +160,7 @@ export default function CreateOrderPage() {
   const [taxRate, setTaxRate] = useState(10)
   const [discountAmount, setDiscountAmount] = useState(0)
   const [tipAmount, setTipAmount] = useState(0)
-  const [paymentMethod, setPaymentMethod] = useState<string>("CASH")
+  const [paymentMethod, setPaymentMethod] = useState<string>("")
   const [paymentStatus, setPaymentStatus] = useState<string>("PENDING")
   
   // Refund state
@@ -281,6 +296,48 @@ export default function CreateOrderPage() {
     }
     fetchPosDevices()
   }, [tenantId, selectedStoreId])
+
+  // Fetch payment methods
+  useEffect(() => {
+    const fetchPaymentMethods = async () => {
+      if (!tenantId) return
+      try {
+        const response = await fetch(`/api/tenant/payment-methods?tenantId=${tenantId}&limit=50`)
+        if (response.ok) {
+          const data = await response.json()
+          const activeMethods = data.paymentMethods.filter((method: PaymentMethod) => method.isActive)
+          setPaymentMethods(activeMethods)
+          
+          // Set default payment method if available and none is selected
+          if (activeMethods.length > 0 && !paymentMethod) {
+            const defaultMethod = activeMethods.find((method: PaymentMethod) => method.isCash) || activeMethods[0]
+            setPaymentMethod(defaultMethod.id)
+          }
+        }
+      } catch (error) {
+        console.error("Error loading payment methods:", error)
+        // Set fallback payment methods if API fails
+        const fallbackMethods: PaymentMethod[] = [
+          {
+            id: "cash",
+            name: "Cash",
+            isCash: true,
+            isCashRounded: false,
+            cashRoundPrecision: 2,
+            cashRoundMethod: "ROUND",
+            isVoucher: false,
+            isRounded: false,
+            isActive: true,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          }
+        ]
+        setPaymentMethods(fallbackMethods)
+        setPaymentMethod("cash")
+      }
+    }
+    fetchPaymentMethods()
+  }, [tenantId, paymentMethod])
 
   const addItem = (productId: string, variantCombinationId?: string) => {
     const product = products.find(p => p.id === productId)
@@ -894,16 +951,15 @@ export default function CreateOrderPage() {
                 <div className="space-y-2">
                   <Label htmlFor="paymentMethod">Payment Method</Label>
                   <Select value={paymentMethod} onValueChange={setPaymentMethod}>
-                    <SelectTrigger id="paymentMethod">
-                      <SelectValue />
+                    <SelectTrigger id="paymentMethod" disabled={paymentMethods.length === 0}>
+                      <SelectValue placeholder={paymentMethods.length === 0 ? "Loading payment methods..." : "Select payment method"} />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="CASH">Cash</SelectItem>
-                      <SelectItem value="CARD">Card</SelectItem>
-                      <SelectItem value="DIGITAL_WALLET">Digital Wallet</SelectItem>
-                      <SelectItem value="BANK_TRANSFER">Bank Transfer</SelectItem>
-                      <SelectItem value="CHECK">Check</SelectItem>
-                      <SelectItem value="OTHER">Other</SelectItem>
+                      {paymentMethods.map((method) => (
+                        <SelectItem key={method.id} value={method.id}>
+                          {method.name}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 </div>

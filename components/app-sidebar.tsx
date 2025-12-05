@@ -31,6 +31,7 @@ import {
   IconKey,
   IconReceipt2,
   IconWallet,
+  IconPercentage,
 } from "@tabler/icons-react"
 import { useLocaleContext } from './locale-provider'
 
@@ -90,6 +91,11 @@ const data = {
       title: "Categories",
       url: "/dashboard/categories",
       icon: IconListDetails,
+    },
+    {
+      title: "Promotions",
+      url: "/dashboard/promotions",
+      icon: IconPercentage,
     },
     {
       title: "Products",

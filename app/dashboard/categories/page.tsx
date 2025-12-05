@@ -29,7 +29,7 @@ import {
   IconChevronLeft,
   IconChevronRight,
 } from "@tabler/icons-react"
-import { CategoryForm } from "@/components/category-form"
+import { CategoryForm } from "@/components/tenant/categories/category-form"
 import { Category } from "@prisma/client"
 
 interface Product {

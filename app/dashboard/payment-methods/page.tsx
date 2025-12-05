@@ -31,7 +31,7 @@ import {
   IconCash,
   IconCreditCard,
 } from "@tabler/icons-react"
-import { PaymentMethodForm } from "@/components/payment-method-form"
+import { PaymentMethodForm } from "@/components/tenant/payment-methods/payment-method-form"
 
 interface PaymentMethod {
   id: string

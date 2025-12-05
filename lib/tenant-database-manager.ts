@@ -842,7 +842,267 @@ export class TenantDatabaseManager {
         CREATE INDEX IF NOT EXISTS "inventory_transactions_variantCombinationId_idx" ON inventory_transactions("variantCombinationId")
       `)
 
+      // Create promotions table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS promotions (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          description TEXT,
+          "promotionType" TEXT NOT NULL,
+          "discountValue" DECIMAL(10, 2) NOT NULL,
+          "discountType" TEXT NOT NULL,
+          "minQuantity" INTEGER,
+          "maxQuantity" INTEGER,
+          "minAmount" DECIMAL(10, 2),
+          "maxAmount" DECIMAL(10, 2),
+          "startDate" TIMESTAMP(3) NOT NULL,
+          "endDate" TIMESTAMP(3) NOT NULL,
+          "isActive" BOOLEAN NOT NULL DEFAULT true,
+          "maxUses" INTEGER,
+          "usageCount" INTEGER NOT NULL DEFAULT 0,
+          "storeId" TEXT NOT NULL,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "promotions_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE
+        )
+      `)
 
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "promotions_storeId_idx" ON promotions("storeId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "promotions_promotionType_idx" ON promotions("promotionType")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "promotions_startDate_endDate_idx" ON promotions("startDate", "endDate")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "promotions_isActive_idx" ON promotions("isActive")
+      `)
+
+      // Create promotion_products table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS promotion_products (
+          id TEXT PRIMARY KEY,
+          "promotionId" TEXT NOT NULL,
+          "productId" TEXT NOT NULL,
+          quantity INTEGER,
+          "isRequired" BOOLEAN NOT NULL DEFAULT false,
+          "isFree" BOOLEAN NOT NULL DEFAULT false,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "promotion_products_promotionId_fkey" FOREIGN KEY ("promotionId") REFERENCES promotions(id) ON DELETE CASCADE,
+          CONSTRAINT "promotion_products_productId_fkey" FOREIGN KEY ("productId") REFERENCES products(id) ON DELETE CASCADE
+        )
+      `)
+
+      await pool.query(`
+        CREATE UNIQUE INDEX IF NOT EXISTS "promotion_products_promotionId_productId_key" ON promotion_products("promotionId", "productId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "promotion_products_promotionId_idx" ON promotion_products("promotionId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "promotion_products_productId_idx" ON promotion_products("productId")
+      `)
+
+      // Create promotion_categories table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS promotion_categories (
+          id TEXT PRIMARY KEY,
+          "promotionId" TEXT NOT NULL,
+          "categoryId" TEXT NOT NULL,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "promotion_categories_promotionId_fkey" FOREIGN KEY ("promotionId") REFERENCES promotions(id) ON DELETE CASCADE,
+          CONSTRAINT "promotion_categories_categoryId_fkey" FOREIGN KEY ("categoryId") REFERENCES categories(id) ON DELETE CASCADE
+        )
+      `)
+
+      await pool.query(`
+        CREATE UNIQUE INDEX IF NOT EXISTS "promotion_categories_promotionId_categoryId_key" ON promotion_categories("promotionId", "categoryId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "promotion_categories_promotionId_idx" ON promotion_categories("promotionId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "promotion_categories_categoryId_idx" ON promotion_categories("categoryId")
+      `)
+
+      // Create promotion_usages table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS promotion_usages (
+          id TEXT PRIMARY KEY,
+          "promotionId" TEXT NOT NULL,
+          "orderId" TEXT,
+          "customerId" TEXT,
+          "discountAmount" DECIMAL(10, 2) NOT NULL,
+          "usedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "promotion_usages_promotionId_fkey" FOREIGN KEY ("promotionId") REFERENCES promotions(id) ON DELETE CASCADE,
+          CONSTRAINT "promotion_usages_orderId_fkey" FOREIGN KEY ("orderId") REFERENCES orders(id) ON DELETE SET NULL,
+          CONSTRAINT "promotion_usages_customerId_fkey" FOREIGN KEY ("customerId") REFERENCES customers(id) ON DELETE SET NULL
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "promotion_usages_promotionId_idx" ON promotion_usages("promotionId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "promotion_usages_orderId_idx" ON promotion_usages("orderId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "promotion_usages_customerId_idx" ON promotion_usages("customerId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "promotion_usages_usedAt_idx" ON promotion_usages("usedAt")
+      `)
+
+      // Create promotion_conditions table (for Buy X Get Y promotions)
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS promotion_conditions (
+          id TEXT PRIMARY KEY,
+          "promotionId" TEXT NOT NULL,
+          "productXId" TEXT,
+          operator TEXT NOT NULL DEFAULT 'greater_than_or_eql',
+          "quantityX" DECIMAL(10, 2) NOT NULL,
+          "productYId" TEXT,
+          "quantityY" DECIMAL(10, 2),
+          "isActive" BOOLEAN NOT NULL DEFAULT true,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "promotion_conditions_promotionId_fkey" FOREIGN KEY ("promotionId") REFERENCES promotions(id) ON DELETE CASCADE,
+          CONSTRAINT "promotion_conditions_productXId_fkey" FOREIGN KEY ("productXId") REFERENCES products(id) ON DELETE SET NULL,
+          CONSTRAINT "promotion_conditions_productYId_fkey" FOREIGN KEY ("productYId") REFERENCES products(id) ON DELETE SET NULL
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "promotion_conditions_promotionId_idx" ON promotion_conditions("promotionId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "promotion_conditions_productXId_idx" ON promotion_conditions("productXId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "promotion_conditions_productYId_idx" ON promotion_conditions("productYId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "promotion_conditions_isActive_idx" ON promotion_conditions("isActive")
+      `)
+
+      // Create promotion_quantity_discounts table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS promotion_quantity_discounts (
+          id TEXT PRIMARY KEY,
+          "promotionId" TEXT NOT NULL,
+          quantity INTEGER NOT NULL,
+          "discountPercent" DECIMAL(5, 2) NOT NULL,
+          "isActive" BOOLEAN NOT NULL DEFAULT true,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "promotion_quantity_discounts_promotionId_fkey" FOREIGN KEY ("promotionId") REFERENCES promotions(id) ON DELETE CASCADE
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "promotion_quantity_discounts_promotionId_idx" ON promotion_quantity_discounts("promotionId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "promotion_quantity_discounts_quantity_idx" ON promotion_quantity_discounts(quantity)
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "promotion_quantity_discounts_isActive_idx" ON promotion_quantity_discounts("isActive")
+      `)
+
+      // Create promotion_quantity_discount_amounts table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS promotion_quantity_discount_amounts (
+          id TEXT PRIMARY KEY,
+          "promotionId" TEXT NOT NULL,
+          quantity INTEGER NOT NULL,
+          "discountPrice" DECIMAL(10, 2) NOT NULL,
+          "isActive" BOOLEAN NOT NULL DEFAULT true,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "promotion_quantity_discount_amounts_promotionId_fkey" FOREIGN KEY ("promotionId") REFERENCES promotions(id) ON DELETE CASCADE
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "promotion_quantity_discount_amounts_promotionId_idx" ON promotion_quantity_discount_amounts("promotionId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "promotion_quantity_discount_amounts_quantity_idx" ON promotion_quantity_discount_amounts(quantity)
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "promotion_quantity_discount_amounts_isActive_idx" ON promotion_quantity_discount_amounts("isActive")
+      `)
+
+      // Create partial_quantity_fixed_prices table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS partial_quantity_fixed_prices (
+          id TEXT PRIMARY KEY,
+          "promotionId" TEXT NOT NULL,
+          operator TEXT NOT NULL DEFAULT 'greater_than_or_eql',
+          quantity INTEGER NOT NULL,
+          "quantityAmt" INTEGER NOT NULL DEFAULT 0,
+          "fixedPrice" DECIMAL(10, 2) NOT NULL,
+          "isActive" BOOLEAN NOT NULL DEFAULT true,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "partial_quantity_fixed_prices_promotionId_fkey" FOREIGN KEY ("promotionId") REFERENCES promotions(id) ON DELETE CASCADE
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "partial_quantity_fixed_prices_promotionId_idx" ON partial_quantity_fixed_prices("promotionId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "partial_quantity_fixed_prices_quantity_idx" ON partial_quantity_fixed_prices(quantity)
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "partial_quantity_fixed_prices_isActive_idx" ON partial_quantity_fixed_prices("isActive")
+      `)
+
+      // Create partial_quantity_fixed_price_products table (many-to-many relationship)
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS partial_quantity_fixed_price_products (
+          id TEXT PRIMARY KEY,
+          "partialQuantityFixedPriceId" TEXT NOT NULL,
+          "productId" TEXT NOT NULL,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "partial_quantity_fixed_price_products_partialQuantityFixedPriceId_fkey" FOREIGN KEY ("partialQuantityFixedPriceId") REFERENCES partial_quantity_fixed_prices(id) ON DELETE CASCADE,
+          CONSTRAINT "partial_quantity_fixed_price_products_productId_fkey" FOREIGN KEY ("productId") REFERENCES products(id) ON DELETE CASCADE
+        )
+      `)
+
+      await pool.query(`
+        CREATE UNIQUE INDEX IF NOT EXISTS "partial_quantity_fixed_price_products_partialQuantityFixedPriceId_productId_key" ON partial_quantity_fixed_price_products("partialQuantityFixedPriceId", "productId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "partial_quantity_fixed_price_products_partialQuantityFixedPriceId_idx" ON partial_quantity_fixed_price_products("partialQuantityFixedPriceId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "partial_quantity_fixed_price_products_productId_idx" ON partial_quantity_fixed_price_products("productId")
+      `)
 
       // Seed default payment methods
       // Check if source column exists (for existing databases that still have it)
