@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { PLAN_LIMITS } from "@/lib/plan-limits"
 import {
   Table,
   TableBody,
@@ -61,7 +62,7 @@ export default function StoresPage() {
   const [search, setSearch] = useState("")
   const [tenantId, setTenantId] = useState<string | null>(null)
   const [tenantPlan, setTenantPlan] = useState<string>("STARTER")
-  const [planLimits, setPlanLimits] = useState({ maxStores: 1, maxUsers: 5, maxProducts: 100 })
+  const [planLimits, setPlanLimits] = useState({ maxStores: 1, maxUsers: 2, maxProducts: 50, maxEmployees: 10 })
   const [pagination, setPagination] = useState<Pagination>({
     page: 1,
     limit: 10,
@@ -94,13 +95,9 @@ export default function StoresPage() {
           setTenantId(tenant.id)
           setTenantPlan(tenant.plan || "STARTER")
           
-          // Set plan limits
-          const limits = {
-            STARTER: { maxStores: 1, maxUsers: 5, maxProducts: 100 },
-            PROFESSIONAL: { maxStores: 5, maxUsers: 20, maxProducts: 1000 },
-            ENTERPRISE: { maxStores: 999999, maxUsers: 100, maxProducts: 999999 },
-          }
-          setPlanLimits(limits[tenant.plan as keyof typeof limits] || limits.STARTER)
+          // Set plan limits from centralized configuration
+          const limits = PLAN_LIMITS[tenant.plan as keyof typeof PLAN_LIMITS] || PLAN_LIMITS.STARTER
+          setPlanLimits(limits)
         } else if (response.status === 404) {
           toast.error("No Store Found", {
             description: "Please create a store first."

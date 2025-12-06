@@ -28,8 +28,19 @@ import {
 } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
-import { Save, Eye, Edit, Trash, RefreshCw, Shield, Package } from "lucide-react"
+import { Save, Eye, Edit, Trash, RefreshCw, Shield, Package, RotateCcw } from "lucide-react"
 import { toast } from "sonner"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog"
 
 interface Role {
   id: string
@@ -219,6 +230,57 @@ export default function PermissionsPage() {
     }))
   }
 
+  const resetRolePermissions = async (roleId: string) => {
+    try {
+      setSaving(true)
+      
+      const roleName = roles.find(r => r.id === roleId)?.name || 'Unknown Role'
+      
+      // Delete all existing permissions for this role
+      const response = await fetch('/api/tenant/role-permissions/reset', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          roleId,
+          tenantId
+        }),
+      })
+
+      if (response.ok) {
+        toast.success(`All permissions reset for ${roleName}`)
+        
+        // Update local state - set all permissions to false
+        setPermissions(prev => ({
+          ...prev,
+          [roleId]: modules.reduce((acc, module) => ({
+            ...acc,
+            [module.id]: {
+              roleId,
+              moduleId: module.id,
+              canView: false,
+              canCreate: false,
+              canUpdate: false,
+              canDelete: false
+            }
+          }), {})
+        }))
+        
+        // Refresh data from server
+        fetchData()
+      } else {
+        const error = await response.json()
+        throw new Error(error.error || 'Failed to reset permissions')
+      }
+    } catch (error) {
+      console.error('Error resetting permissions:', error)
+      toast.error(error instanceof Error ? error.message : 'Failed to reset permissions')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const savePermissions = async () => {
     try {
       setSaving(true)
@@ -396,6 +458,41 @@ export default function PermissionsPage() {
                   </SelectContent>
                 </Select>
               </div>
+              
+              {/* Reset Permissions Button - Only show when a specific role is selected */}
+              {selectedRole !== 'all' && (
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button 
+                      variant="destructive" 
+                      size="sm"
+                      disabled={saving}
+                    >
+                      <RotateCcw className="mr-2 h-4 w-4" />
+                      Reset Permissions
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Reset All Permissions?</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        This will delete all permissions for <strong>{roles.find(r => r.id === selectedRole)?.name}</strong> and set them to "No Access" (all false).
+                        <br /><br />
+                        This action cannot be undone. You will need to manually reconfigure permissions after reset.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <AlertDialogAction
+                        onClick={() => resetRolePermissions(selectedRole)}
+                        className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                      >
+                        Yes, Reset Permissions
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              )}
               <div className="flex items-center gap-2">
                 <Label htmlFor="category-filter">Category:</Label>
                 <Select value={selectedCategory} onValueChange={setSelectedCategory}>

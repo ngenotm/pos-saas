@@ -24,6 +24,9 @@ import {
   IconShield,
   IconBoxMultiple,
   IconLock,
+  IconCalculator,
+  IconFileText,
+  IconChartBar,
 } from "@tabler/icons-react"
 
 import { NavDocuments } from "@/components/nav-documents"
@@ -52,115 +55,164 @@ const fallbackData = {
       icon: IconDashboard,
     },
     {
-      title: "Stores",
-      url: "/dashboard/stores",
+      title: "Store Management",
       icon: IconBuilding,
+      isActive: true,
+      items: [
+        {
+          title: "Stores",
+          url: "/dashboard/stores",
+        },
+        {
+          title: "POS Devices",
+          url: "/dashboard/pos-devices",
+        },
+      ],
     },
     {
-      title: "Customers",
-      url: "/dashboard/customers",
+      title: "People Management",
       icon: IconUsers,
+      items: [
+        {
+          title: "Customers",
+          url: "/dashboard/customers",
+        },
+        {
+          title: "Employees",
+          url: "/dashboard/employees",
+        },
+        {
+          title: "Team Members",
+          url: "/dashboard/members",
+        },
+        {
+          title: "Attendance",
+          url: "/dashboard/attendance",
+        },
+      ],
     },
     {
-      title: "Employees",
-      url: "/dashboard/employees",
-      icon: IconId,
-    },
-    {
-      title: "Team Members",
-      url: "/dashboard/members",
-      icon: IconUsersGroup,
-    },
-    {
-      title: "Attendance",
-      url: "/dashboard/attendance",
-      icon: IconClockHour4,
-    },
-    {
-      title: "Categories",
-      url: "/dashboard/categories",
-      icon: IconListDetails,
-    },
-    {
-      title: "Promotions",
-      url: "/dashboard/promotions",
-      icon: IconPercentage,
-    },
-    {
-      title: "Products",
-      url: "/dashboard/products",
+      title: "Product Management",
       icon: IconPackage,
+      items: [
+        {
+          title: "Categories",
+          url: "/dashboard/categories",
+        },
+        {
+          title: "Products",
+          url: "/dashboard/products",
+        },
+        {
+          title: "Master Variants",
+          url: "/dashboard/master-variants",
+        },
+        {
+          title: "Product Variants",
+          url: "/dashboard/product-variants",
+        },
+        {
+          title: "Promotions",
+          url: "/dashboard/promotions",
+        },
+      ],
     },
     {
-      title: "Master Variants",
-      url: "/dashboard/master-variants",
-      icon: IconAdjustments,
-    },
-    {
-      title: "Product Variants",
-      url: "/dashboard/product-variants",
-      icon: IconTag,
-    },
-    {
-      title: "Taxes",
-      url: "/dashboard/taxes",
-      icon: IconReceipt2,
-    },
-    {
-      title: "Payment Methods",
-      url: "/dashboard/payment-methods",
-      icon: IconWallet,
-    },
-    {
-      title: "Inventory",
-      url: "/dashboard/inventory",
+      title: "Inventory Management",
       icon: IconPackageImport,
+      items: [
+        {
+          title: "Inventory",
+          url: "/dashboard/inventory",
+        },
+        {
+          title: "Stock Adjustment",
+          url: "/dashboard/stock-adjustment",
+        },
+      ],
     },
     {
-      title: "Stock Adjustment",
-      url: "/dashboard/stock-adjustment",
+      title: "Sales & Orders",
+      icon: IconReceipt,
+      items: [
+        {
+          title: "Orders",
+          url: "/dashboard/orders",
+        },
+      ],
+    },
+    {
+      title: "Accounting",
+      icon: IconCalculator,
+      items: [
+        {
+          title: "Chart of Accounts",
+          url: "/dashboard/accounting/accounts",
+        },
+        {
+          title: "Journal Entries",
+          url: "/dashboard/accounting/journal-entries",
+        },
+        {
+          title: "Journal Entry Lines",
+          url: "/dashboard/accounting/journal-entries/lines",
+        },
+        {
+          title: "Financial Reports",
+          url: "/dashboard/accounting/reports",
+        },
+      ],
+    },
+    {
+      title: "Configuration",
       icon: IconAdjustments,
+      items: [
+        {
+          title: "Taxes",
+          url: "/dashboard/taxes",
+        },
+        {
+          title: "Payment Methods",
+          url: "/dashboard/payment-methods",
+        },
+        {
+          title: "API Tokens",
+          url: "/dashboard/api-tokens",
+        },
+      ],
     },
     {
-      title: "Orders",
-      url: "/dashboard/orders",
-      icon: IconReceipt,
-    },
-    {
-      title: "POS Devices",
-      url: "/dashboard/pos-devices",
-      icon: IconDeviceDesktop,
-    },
-    {
-      title: "API Tokens",
-      url: "/dashboard/api-tokens",
-      icon: IconKey,
-    },
-    {
-      title: "Roles",
-      url: "/dashboard/roles",
+      title: "Access Control",
       icon: IconShield,
+      items: [
+        {
+          title: "Roles",
+          url: "/dashboard/roles",
+        },
+        {
+          title: "Modules",
+          url: "/dashboard/modules",
+        },
+        {
+          title: "Permissions",
+          url: "/dashboard/permissions",
+        },
+      ],
     },
     {
-      title: "Modules",
-      url: "/dashboard/modules",
-      icon: IconBoxMultiple,
-    },
-    {
-      title: "Permissions",
-      url: "/dashboard/permissions",
-      icon: IconLock,
-    },
-    {
-      title: "Subscription",
-      url: "/dashboard/subscription",
+      title: "Billing",
       icon: IconCreditCard,
+      items: [
+        {
+          title: "Subscription",
+          url: "/dashboard/subscription",
+        },
+        {
+          title: "Payments",
+          url: "/dashboard/payments",
+        },
+      ],
     },
-    {
-      title: "Payments",
-      url: "/dashboard/payments",
-      icon: IconReceipt,
-    }           
   ],
   documents: [],
   navSecondary: []
@@ -180,7 +232,7 @@ export function AppSidebarFallback({ user, ...props }: React.ComponentProps<type
     const { t } = useLocaleContext()
     showLanguageSwitcher = true
     
-    // Create translated navigation data
+    // Create translated navigation data with grouping
     navData = [
       {
         title: t('navigation.dashboard'),
@@ -188,95 +240,164 @@ export function AppSidebarFallback({ user, ...props }: React.ComponentProps<type
         icon: IconDashboard,
       },
       {
-        title: "Stores",
-        url: "/dashboard/stores",
+        title: "Store Management",
         icon: IconBuilding,
+        isActive: true,
+        items: [
+          {
+            title: "Stores",
+            url: "/dashboard/stores",
+          },
+          {
+            title: "POS Devices",
+            url: "/dashboard/pos-devices",
+          },
+        ],
       },
       {
-        title: t('navigation.customers'),
-        url: "/dashboard/customers",
+        title: "People Management",
         icon: IconUsers,
+        items: [
+          {
+            title: t('navigation.customers'),
+            url: "/dashboard/customers",
+          },
+          {
+            title: t('navigation.employees'),
+            url: "/dashboard/employees",
+          },
+          {
+            title: "Team Members",
+            url: "/dashboard/members",
+          },
+          {
+            title: "Attendance",
+            url: "/dashboard/attendance",
+          },
+        ],
       },
       {
-        title: t('navigation.employees'),
-        url: "/dashboard/employees",
-        icon: IconId,
-      },
-      {
-        title: "Team Members",
-        url: "/dashboard/members",
-        icon: IconUsersGroup,
-      },
-      {
-        title: "Attendance",
-        url: "/dashboard/attendance",
-        icon: IconClockHour4,
-      },
-      {
-        title: t('navigation.categories'),
-        url: "/dashboard/categories",
-        icon: IconListDetails,
-      },
-      {
-        title: t('navigation.products'),
-        url: "/dashboard/products",
+        title: "Product Management",
         icon: IconPackage,
+        items: [
+          {
+            title: t('navigation.categories'),
+            url: "/dashboard/categories",
+          },
+          {
+            title: t('navigation.products'),
+            url: "/dashboard/products",
+          },
+          {
+            title: "Master Variants",
+            url: "/dashboard/master-variants",
+          },
+          {
+            title: t('navigation.variants'),
+            url: "/dashboard/product-variants",
+          },
+          {
+            title: "Promotions",
+            url: "/dashboard/promotions",
+          },
+        ],
       },
       {
-        title: "Master Variants",
-        url: "/dashboard/master-variants",
-        icon: IconAdjustments,
-      },
-      {
-        title: t('navigation.variants'),
-        url: "/dashboard/product-variants",
-        icon: IconTag,
-      },
-      {
-        title: t('navigation.taxes'),
-        url: "/dashboard/taxes",
-        icon: IconReceipt2,
-      },
-      {
-        title: "Payment Methods",
-        url: "/dashboard/payment-methods",
-        icon: IconWallet,
-      },
-      {
-        title: t('navigation.inventory'),
-        url: "/dashboard/inventory",
+        title: "Inventory Management",
         icon: IconPackageImport,
+        items: [
+          {
+            title: t('navigation.inventory'),
+            url: "/dashboard/inventory",
+          },
+          {
+            title: "Stock Adjustment",
+            url: "/dashboard/stock-adjustment",
+          },
+        ],
       },
       {
-        title: "Stock Adjustment",
-        url: "/dashboard/stock-adjustment",
+        title: "Sales & Orders",
+        icon: IconReceipt,
+        items: [
+          {
+            title: t('navigation.orders'),
+            url: "/dashboard/orders",
+          },
+        ],
+      },
+      {
+        title: "Accounting",
+        icon: IconCalculator,
+        items: [
+          {
+            title: "Chart of Accounts",
+            url: "/dashboard/accounting/accounts",
+          },
+          {
+            title: "Journal Entries",
+            url: "/dashboard/accounting/journal-entries",
+          },
+          {
+            title: "Journal Entry Lines",
+            url: "/dashboard/accounting/journal-entries/lines",
+          },
+          {
+            title: "Financial Reports",
+            url: "/dashboard/accounting/reports",
+          },
+        ],
+      },
+      {
+        title: "Configuration",
         icon: IconAdjustments,
+        items: [
+          {
+            title: t('navigation.taxes'),
+            url: "/dashboard/taxes",
+          },
+          {
+            title: "Payment Methods",
+            url: "/dashboard/payment-methods",
+          },
+          {
+            title: "API Tokens",
+            url: "/dashboard/api-tokens",
+          },
+        ],
       },
       {
-        title: t('navigation.orders'),
-        url: "/dashboard/orders",
-        icon: IconReceipt,
+        title: "Access Control",
+        icon: IconShield,
+        items: [
+          {
+            title: "Roles",
+            url: "/dashboard/roles",
+          },
+          {
+            title: "Modules",
+            url: "/dashboard/modules",
+          },
+          {
+            title: "Permissions",
+            url: "/dashboard/permissions",
+          },
+        ],
       },
       {
-        title: "POS Devices",
-        url: "/dashboard/pos-devices",
-        icon: IconDeviceDesktop,
-      },
-      {
-        title: "API Tokens",
-        url: "/dashboard/api-tokens",
-        icon: IconKey,
-      },
-      {
-        title: "Subscription",
-        url: "/dashboard/subscription",
+        title: "Billing",
         icon: IconCreditCard,
+        items: [
+          {
+            title: "Subscription",
+            url: "/dashboard/subscription",
+          },
+          {
+            title: "Payments",
+            url: "/dashboard/payments",
+          },
+        ],
       },
-      {
-        title: "Payments",
-        url: "/dashboard/payments",
-        icon: IconReceipt,
-      }           
     ]
   } catch {
     // Context not available, use fallback

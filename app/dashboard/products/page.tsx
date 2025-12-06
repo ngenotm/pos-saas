@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { PLAN_LIMITS } from "@/lib/plan-limits"
 import {
   Table,
   TableBody,
@@ -33,6 +34,8 @@ import {
 import { ProductForm } from "@/components/tenant/products/product-form"
 import { useRouter } from "next/navigation"
 import { useSelectedStore } from "@/hooks/use-selected-store"
+import { ModuleGuard } from "@/components/auth/ModuleGuard"
+import { PermissionGuard } from "@/components/auth/PermissionGuard"
 
 interface Product {
   id: string
@@ -84,6 +87,8 @@ export default function ProductsPage() {
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState("")
   const [tenantId, setTenantId] = useState<string | null>(null)
+  const [tenantPlan, setTenantPlan] = useState<string>("STARTER")
+  const [planLimits, setPlanLimits] = useState({ maxStores: 1, maxUsers: 2, maxProducts: 50, maxEmployees: 10 })
   const [pagination, setPagination] = useState<Pagination>({
     page: 1,
     limit: 10,
@@ -129,6 +134,11 @@ export default function ProductsPage() {
           const tenant = await response.json()
           console.log("Tenant loaded:", tenant)
           setTenantId(tenant.id)
+          setTenantPlan(tenant.plan || "STARTER")
+          
+          // Set plan limits from centralized configuration
+          const limits = PLAN_LIMITS[tenant.plan as keyof typeof PLAN_LIMITS] || PLAN_LIMITS.STARTER
+          setPlanLimits(limits)
         } else {
           const error = await response.json()
           console.error("Failed to load tenant:", error)
@@ -258,70 +268,98 @@ export default function ProductsPage() {
   }
 
   return (
-    <div className="flex-1 space-y-4 p-4 md:p-8 pt-6">
-      {!tenantId ? (
-        <div className="flex items-center justify-center h-[60vh]">
-          <div className="text-center space-y-4">
-            <div className="text-lg font-medium">Loading information...</div>
-            {/* <p className="text-sm text-muted-foreground">
-              Please wait while we set up your workspace
-            </p>
-            <p className="text-xs text-muted-foreground">
-              Check the browser console (F12) for more details
-            </p> */}
+    <ModuleGuard moduleId="products">
+      <div className="flex-1 space-y-4 p-4 md:p-8 pt-6">
+        {!tenantId ? (
+          <div className="flex items-center justify-center h-[60vh]">
+            <div className="text-center space-y-4">
+              <div className="text-lg font-medium">Loading information...</div>
+              {/* <p className="text-sm text-muted-foreground">
+                Please wait while we set up your workspace
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Check the browser console (F12) for more details
+              </p> */}
+            </div>
           </div>
-        </div>
-      ) : (
-        <>
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-3xl font-bold tracking-tight">Products</h2>
-          <p className="text-muted-foreground">
-            Manage your product catalog
-          </p>
-        </div>
-        <Dialog 
-          open={isCreateDialogOpen} 
-          onOpenChange={(open) => {
-            setIsCreateDialogOpen(open)
-            if (!open) {
-              // Reset editing product when dialog closes
-              setEditingProduct(null)
-            }
-          }}
-        >
-          <DialogTrigger asChild>
-            <Button disabled={!tenantId}>
-              <IconPlus className="mr-2 h-4 w-4" />
-              Add Product
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>
-                {editingProduct ? "Edit Product" : "Create New Product"}
-              </DialogTitle>
-              <DialogDescription>
-                {editingProduct 
-                  ? "Update product information"
-                  : "Add a new product to your catalog"
-                }
-              </DialogDescription>
-            </DialogHeader>
-            {tenantId ? (
-              <ProductForm 
-                product={editingProduct}
-                tenantId={tenantId} 
-                onSuccess={handleProductSaved} 
-              />
-            ) : (
-              <div className="py-8 text-center text-muted-foreground">
-                Loading tenant information...
+        ) : (
+          <>
+            {/* Limit reached warning */}
+            {pagination.total >= planLimits.maxProducts && (
+              <div className="p-4 border rounded-lg bg-orange-50 dark:bg-orange-950/20 border-orange-200 dark:border-orange-800">
+                <div className="flex items-center gap-2">
+                  <IconPlus className="h-5 w-5 text-orange-600" />
+                  <div>
+                    <p className="font-semibold text-orange-900 dark:text-orange-100">
+                      Product Limit Reached
+                    </p>
+                    <p className="text-sm text-orange-700 dark:text-orange-300">
+                      You've reached the maximum of {planLimits.maxProducts} product{planLimits.maxProducts > 1 ? 's' : ''} for your {tenantPlan} plan.
+                      {' '}<a href="/dashboard/subscription" className="underline font-medium">Upgrade your plan</a> to add more products.
+                    </p>
+                  </div>
+                </div>
               </div>
             )}
-          </DialogContent>
-        </Dialog>
-      </div>
+
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-3xl font-bold tracking-tight">Products</h2>
+            <p className="text-muted-foreground">
+              Manage your product catalog
+              {pagination.total > 0 && (
+                <span className="ml-2">
+                  ({pagination.total} / {planLimits.maxProducts === 999999 ? '∞' : planLimits.maxProducts} products)
+                </span>
+              )}
+            </p>
+          </div>
+          <PermissionGuard moduleId="products" action="create">
+              <Dialog 
+            open={isCreateDialogOpen} 
+            onOpenChange={(open) => {
+              setIsCreateDialogOpen(open)
+              if (!open) {
+                // Reset editing product when dialog closes
+                setEditingProduct(null)
+              }
+            }}
+          >
+            <DialogTrigger asChild>
+              <Button 
+                disabled={!tenantId || pagination.total >= planLimits.maxProducts}
+              >
+                <IconPlus className="mr-2 h-4 w-4" />
+                Add Product
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+              <DialogHeader>
+                <DialogTitle>
+                  {editingProduct ? "Edit Product" : "Create New Product"}
+                </DialogTitle>
+                <DialogDescription>
+                  {editingProduct 
+                    ? "Update product information"
+                    : "Add a new product to your catalog"
+                  }
+                </DialogDescription>
+              </DialogHeader>
+              {tenantId ? (
+                <ProductForm 
+                  product={editingProduct}
+                  tenantId={tenantId} 
+                  onSuccess={handleProductSaved} 
+                />
+              ) : (
+                <div className="py-8 text-center text-muted-foreground">
+                  Loading tenant information...
+                </div>
+              )}
+            </DialogContent>
+          </Dialog>
+        </PermissionGuard>
+        </div>
 
       <div className="flex items-center gap-4">
         <form onSubmit={handleSearch} className="flex-1 flex gap-2">
@@ -350,7 +388,9 @@ export default function ProductsPage() {
               <TableHead className="text-right">Cost</TableHead>
               <TableHead className="text-right">Stock</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead className="text-right">Actions</TableHead>
+              <PermissionGuard moduleId="products" action={['update', 'delete']}>
+                <TableHead className="text-right">Actions</TableHead>
+              </PermissionGuard>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -440,38 +480,46 @@ export default function ProductsPage() {
                       {product.isActive ? "Active" : "Inactive"}
                     </Badge>
                   </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex justify-end gap-2">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        title="Configure Variants"
-                        disabled={!tenantId}
-                        onClick={() => router.push(`/dashboard/products/${product.id}/variants`)}
-                      >
-                        <IconSettings className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        disabled={!tenantId}
-                        onClick={() => {
-                          setEditingProduct(product)
-                          setIsCreateDialogOpen(true)
-                        }}
-                      >
-                        <IconEdit className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        disabled={!tenantId}
-                        onClick={() => handleDelete(product.id)}
-                      >
-                        <IconTrash className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </TableCell>
+                  <PermissionGuard moduleId="products" action={['update', 'delete']}>
+                    <TableCell className="text-right">
+                      <div className="flex justify-end gap-2">
+                        <PermissionGuard moduleId="products" action="update">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Configure Variants"
+                            disabled={!tenantId}
+                            onClick={() => router.push(`/dashboard/products/${product.id}/variants`)}
+                          >
+                            <IconSettings className="h-4 w-4" />
+                          </Button>
+                        </PermissionGuard>
+                        <PermissionGuard moduleId="products" action="update">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            disabled={!tenantId}
+                            onClick={() => {
+                              setEditingProduct(product)
+                              setIsCreateDialogOpen(true)
+                            }}
+                          >
+                            <IconEdit className="h-4 w-4" />
+                          </Button>
+                        </PermissionGuard>
+                        <PermissionGuard moduleId="products" action="delete">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            disabled={!tenantId}
+                            onClick={() => handleDelete(product.id)}
+                          >
+                            <IconTrash className="h-4 w-4" />
+                          </Button>
+                        </PermissionGuard>
+                      </div>
+                    </TableCell>
+                  </PermissionGuard>
                 </TableRow>
               ))
             )}
@@ -534,6 +582,7 @@ export default function ProductsPage() {
       )}
       </>
       )}
-    </div>
+      </div>
+    </ModuleGuard>
   )
 }

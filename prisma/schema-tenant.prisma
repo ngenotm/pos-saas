@@ -459,6 +459,8 @@ model Employee {
   roleRef     Role?    @relation(fields: [roleId], references: [id], onDelete: Restrict)
   attendances EmployeeAttendance[]
   orders      Order[]
+  createdJournalEntries JournalEntry[] @relation("CreatedJournalEntries")
+  approvedJournalEntries JournalEntry[] @relation("ApprovedJournalEntries")
 
   @@index([roleId])
   @@map("employees")
@@ -793,6 +795,114 @@ enum AttendanceStatus {
 enum TaxType {
   INCLUDE       // Tax included in price
   EXCLUDE       // Tax added to price
+}
+
+enum JournalEntryStatus {
+  DRAFT
+  POSTED
+  VOID
+}
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+enum AccountCategory {
+  CURRENT_ASSET
+  NON_CURRENT_ASSET
+  CURRENT_LIABILITY
+  NON_CURRENT_LIABILITY
+  EQUITY
+  OPERATING_REVENUE
+  NON_OPERATING_REVENUE
+  OPERATING_EXPENSE
+  NON_OPERATING_EXPENSE
+  COST_OF_GOODS_SOLD
+}
+
+// ====================================
+// ACCOUNTING / JOURNAL ENTRIES
+// ====================================
+
+model JournalEntry {
+  id          String              @id @default(cuid())
+  entryNumber String              @unique // Auto-generated: JE-2024-001
+  date        DateTime            @default(now())
+  description String
+  reference   String?             // External reference (invoice #, receipt #, etc.)
+  status      JournalEntryStatus  @default(DRAFT)
+  
+  // Relations
+  lineItems   JournalEntryLine[]
+  createdBy   Employee            @relation("CreatedJournalEntries", fields: [createdById], references: [id])
+  createdById String
+  approvedBy  Employee?           @relation("ApprovedJournalEntries", fields: [approvedById], references: [id])
+  approvedById String?
+  
+  // Metadata
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  approvedAt  DateTime?
+  
+  @@index([date])
+  @@index([status])
+  @@index([createdById])
+  @@index([approvedById])
+  @@map("journal_entries")
+}
+
+model JournalEntryLine {
+  id              String        @id @default(cuid())
+  journalEntryId  String
+  accountId       String
+  description     String?
+  debit           Decimal       @default(0) @db.Decimal(12, 2)
+  credit          Decimal       @default(0) @db.Decimal(12, 2)
+  lineNumber      Int           // Order of lines in the entry
+  
+  // Relations
+  journalEntry    JournalEntry  @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
+  account         Account       @relation(fields: [accountId], references: [id])
+  
+  // Metadata
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  
+  @@index([journalEntryId])
+  @@index([accountId])
+  @@map("journal_entry_lines")
+}
+
+model Account {
+  id          String          @id @default(cuid())
+  code        String          @unique // e.g., "1000", "2000"
+  name        String          // e.g., "Cash", "Accounts Payable"
+  type        AccountType
+  category    AccountCategory
+  description String?
+  isActive    Boolean         @default(true)
+  balance     Decimal         @default(0) @db.Decimal(12, 2)
+  
+  // Relations
+  journalLines JournalEntryLine[]
+  parentId    String?
+  parent      Account?        @relation("AccountHierarchy", fields: [parentId], references: [id])
+  children    Account[]       @relation("AccountHierarchy")
+  
+  // Metadata
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  
+  @@index([code])
+  @@index([type])
+  @@index([category])
+  @@index([isActive])
+  @@index([parentId])
+  @@map("accounts")
 }
 
 // ====================================

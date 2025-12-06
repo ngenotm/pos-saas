@@ -5,7 +5,7 @@ import {
   SidebarInset,
   SidebarProvider,
 } from "@/components/ui/sidebar"
-import { PermissionProvider } from "@/contexts/PermissionContext"
+import { PermissionsProvider } from "@/components/auth/PermissionsProvider"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/app/api/auth/[...nextauth]/route"
 import { redirect } from "next/navigation"
@@ -22,7 +22,7 @@ export default async function DashboardLayout({
   }
 
   return (
-    <PermissionProvider>
+    <PermissionsProvider>
       <SidebarProvider
         style={
           {
@@ -40,6 +40,6 @@ export default async function DashboardLayout({
           </div>
         </SidebarInset>
       </SidebarProvider>
-    </PermissionProvider>
+    </PermissionsProvider>
   )
 }

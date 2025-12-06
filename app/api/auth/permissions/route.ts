@@ -88,12 +88,13 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    // Build permissions object
+    // Build permissions object using module NAME as key (not ID)
     const permissions: any = {}
     
     if (employee.roleRef && employee.roleRef.roleModules) {
       employee.roleRef.roleModules.forEach((roleModule: any) => {
-        permissions[roleModule.module.id] = {
+        // Use module.name as the key instead of module.id
+        permissions[roleModule.module.name] = {
           canView: roleModule.canRead,
           canCreate: roleModule.canWrite,
           canUpdate: roleModule.canWrite,
@@ -105,8 +106,8 @@ export async function GET(request: NextRequest) {
       // This prevents the UI from completely breaking for users without roles
       permissions['employee-management'] = {
         canView: true,
-        canCreate: false,
-        canUpdate: false,
+        canCreate: true,
+        canUpdate: true,
         canDelete: false
       }
       permissions['dashboard'] = {
@@ -124,6 +125,8 @@ export async function GET(request: NextRequest) {
       permissions
     }
 
+    console.log('User permissions fetched:', userPermissions)
+    
     return NextResponse.json({
       success: true,
       permissions: userPermissions

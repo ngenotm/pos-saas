@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/app/api/auth/[...nextauth]/route'
 import { getTenantClient } from '@/lib/tenant-context'
+import mainPrisma from '@/lib/prisma-main'
+import { canAddUser, canAddEmployee } from '@/lib/plan-limits'
 
 export async function GET(request: NextRequest) {
   try {
@@ -51,6 +53,13 @@ export async function GET(request: NextRequest) {
     // Get total count
     const total = await tenantDb.employee.count({ where })
 
+    // Get count of employees with login access (userId not null)
+    const totalWithLogin = await tenantDb.employee.count({
+      where: {
+        userId: { not: null }
+      }
+    })
+
     // Get employees with pagination
     const employees = await tenantDb.employee.findMany({
       where,
@@ -76,6 +85,7 @@ export async function GET(request: NextRequest) {
         total,
         totalPages: Math.ceil(total / limit),
       },
+      employeesWithLogin: totalWithLogin, // Add count of employees with login access
     })
   } catch (error) {
     console.error('Error fetching employees:', error)
@@ -119,6 +129,35 @@ export async function POST(request: NextRequest) {
 
     // Get tenant database client
     const tenantDb = await getTenantClient(session.user.id, tenantId)
+
+    // Check employee limit based on subscription plan
+    const tenant = await mainPrisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { plan: true },
+    })
+
+    if (!tenant) {
+      return NextResponse.json(
+        { error: 'Tenant not found' },
+        { status: 404 }
+      )
+    }
+
+    // Count current employees
+    const employeeCount = await tenantDb.employee.count()
+
+    // Check if adding a new employee would exceed the plan limit
+    const limitCheck = canAddEmployee(tenant.plan, employeeCount)
+    if (!limitCheck.allowed) {
+      return NextResponse.json(
+        { 
+          error: limitCheck.message,
+          limit: limitCheck.limit,
+          current: limitCheck.current
+        },
+        { status: 403 }
+      )
+    }
 
     // Check if email already exists (if email is provided)
     if (email) {

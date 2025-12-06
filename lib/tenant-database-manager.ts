@@ -1207,9 +1207,10 @@ export class TenantDatabaseManager {
         (gen_random_uuid()::text, 'reports', 'Reports', 'Analytics and reporting', 'management', 7),
         (gen_random_uuid()::text, 'settings', 'Settings', 'System settings and configuration', 'management', 8),
         (gen_random_uuid()::text, 'user_management', 'User Management', 'Employee and user management', 'management', 9),
-        (gen_random_uuid()::text, 'financial', 'Financial', 'Financial management and accounting', 'management', 10),
-        (gen_random_uuid()::text, 'promotions', 'Promotions', 'Discount and promotion management', 'sales', 11),
-        (gen_random_uuid()::text, 'sync', 'Data Sync', 'Data synchronization', 'core', 12)
+        (gen_random_uuid()::text, 'employees', 'Employees', 'Employee management and records', 'management', 10),
+        (gen_random_uuid()::text, 'financial', 'Financial', 'Financial management and accounting', 'management', 11),
+        (gen_random_uuid()::text, 'promotions', 'Promotions', 'Discount and promotion management', 'sales', 12),
+        (gen_random_uuid()::text, 'sync', 'Data Sync', 'Data synchronization', 'core', 13)
         ON CONFLICT (name) DO NOTHING
       `)
 
@@ -1258,11 +1259,11 @@ export class TenantDatabaseManager {
           modules.id,
           true,
           CASE 
-            WHEN modules.name IN ('settings', 'user_management', 'sync') THEN false 
+            WHEN modules.name IN ('settings', 'user_management', 'employees', 'sync') THEN false 
             ELSE true 
           END,
           CASE 
-            WHEN modules.name IN ('financial', 'settings', 'user_management', 'sync') THEN false 
+            WHEN modules.name IN ('financial', 'settings', 'user_management', 'employees', 'sync') THEN false 
             ELSE true 
           END,
           false

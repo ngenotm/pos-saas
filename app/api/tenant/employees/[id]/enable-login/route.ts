@@ -4,6 +4,7 @@ import { authOptions } from '@/app/api/auth/[...nextauth]/route'
 import { getTenantClient } from '@/lib/tenant-context'
 import mainPrisma from '@/lib/prisma-main'
 import bcrypt from 'bcryptjs'
+import { canAddUser } from '@/lib/plan-limits'
 
 /**
  * Enable login for an employee by creating a User account
@@ -62,16 +63,36 @@ export async function POST(
       )
     }
 
-    // Get tenant info for generating internal email
+    // Get tenant info for generating internal email and checking plan limits
     const tenant = await mainPrisma.tenant.findUnique({
       where: { id: tenantId },
-      select: { slug: true, name: true },
+      select: { slug: true, name: true, plan: true },
     })
 
     if (!tenant) {
       return NextResponse.json(
         { error: 'Tenant not found' },
         { status: 404 }
+      )
+    }
+
+    // Check current user count (employees with userId - those who have login access)
+    const employeesWithLogin = await tenantDb.employee.count({
+      where: {
+        userId: { not: null }
+      }
+    })
+
+    // Check if tenant can add more users
+    const limitCheck = canAddUser(tenant.plan, employeesWithLogin)
+    if (!limitCheck.allowed) {
+      return NextResponse.json(
+        { 
+          error: limitCheck.message,
+          limit: limitCheck.limit,
+          current: limitCheck.current,
+        },
+        { status: 403 }
       )
     }
 

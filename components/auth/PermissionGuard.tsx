@@ -21,7 +21,7 @@ export function PermissionGuard({
   requireAll = false,
   loading: loadingComponent = <div className="animate-pulse bg-gray-200 h-8 w-24 rounded"></div>
 }: PermissionGuardProps) {
-  const { hasPermission, hasMultiplePermissions, loading } = usePermissions()
+  const { hasPermission, hasMultiplePermissions, loading, permissions } = usePermissions()
 
   if (loading) {
     return <>{loadingComponent}</>

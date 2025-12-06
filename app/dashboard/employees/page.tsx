@@ -5,10 +5,9 @@ import { useLocaleContext } from "@/components/locale-provider"
 import { Button } from "@/components/ui/button"
 import { ModuleGuard } from "@/components/auth/ModuleGuard"
 import { PermissionGuard } from "@/components/auth/PermissionGuard"
-import { SessionDebugger } from "@/components/debug/session-debugger"
-import { PermissionChecker } from "@/components/debug/permission-checker"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { PLAN_LIMITS } from "@/lib/plan-limits"
 import {
   Table,
   TableBody,
@@ -90,6 +89,9 @@ export default function EmployeesPage() {
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState("")
   const [tenantId, setTenantId] = useState<string | null>(null)
+  const [tenantPlan, setTenantPlan] = useState<string>("STARTER")
+  const [planLimits, setPlanLimits] = useState({ maxStores: 1, maxUsers: 2, maxProducts: 50, maxEmployees: 10 })
+  const [employeesWithLogin, setEmployeesWithLogin] = useState(0)
   const [isActiveFilter, setIsActiveFilter] = useState<string>("all")
   const [pagination, setPagination] = useState<Pagination>({
     page: 1,
@@ -122,6 +124,11 @@ export default function EmployeesPage() {
           const tenant = await response.json()
           console.log("Tenant loaded:", tenant)
           setTenantId(tenant.id)
+          setTenantPlan(tenant.plan || "STARTER")
+          
+          // Set plan limits from centralized configuration
+          const limits = PLAN_LIMITS[tenant.plan as keyof typeof PLAN_LIMITS] || PLAN_LIMITS.STARTER
+          setPlanLimits(limits)
         } else {
           const error = await response.json()
           console.error("Failed to load tenant:", error)
@@ -192,6 +199,11 @@ export default function EmployeesPage() {
       const data = await response.json()
       setEmployees(data.employees)
       setPagination(data.pagination)
+      
+      // Set count of employees with login access from API response
+      if (data.employeesWithLogin !== undefined) {
+        setEmployeesWithLogin(data.employeesWithLogin)
+      }
     } catch (error) {
       console.error("Error fetching employees:", error)
       toast.error(t('employees.messages.fetchFailed'))
@@ -330,21 +342,70 @@ export default function EmployeesPage() {
             <h1 className="text-3xl font-bold">{t('employees.title')}</h1>
             <p className="text-muted-foreground mt-1">
               {t('employees.subtitle')}
+              {pagination.total > 0 && (
+                <span className="ml-2">
+                  ({pagination.total} / {planLimits.maxEmployees === 999999 ? '∞' : planLimits.maxEmployees} {t('employees.total') || 'employees'}, {employeesWithLogin} / {planLimits.maxUsers === 999999 ? '∞' : planLimits.maxUsers} {t('employees.withLogin') || 'with login'})
+                </span>
+              )}
             </p>
           </div>
           <PermissionGuard moduleId="employee-management" action="create">
-            <Button onClick={openCreateDialog}>
+            <Button 
+              onClick={openCreateDialog}
+              disabled={pagination.total >= planLimits.maxEmployees}
+            >
               <IconPlus className="h-4 w-4 mr-2" />
               {t('employees.addEmployee')}
             </Button>
           </PermissionGuard>
         </div>
 
-        {/* Debug Components */}
-        <div className="space-y-4">
-          <SessionDebugger />
-          <PermissionChecker />
-        </div>
+        {/* Employee limit reached warning */}
+        {pagination.total >= planLimits.maxEmployees && (
+          <div className="p-4 border rounded-lg bg-red-50 dark:bg-red-950/20 border-red-200 dark:border-red-800">
+            <div className="flex items-center gap-2">
+              <IconUserPlus className="h-5 w-5 text-red-600" />
+              <div>
+                <p className="font-semibold text-red-900 dark:text-red-100">
+                  {t('employees.messages.employeeLimitReached') || 'Employee Limit Reached'}
+                </p>
+                <p className="text-sm text-red-700 dark:text-red-300">
+                  {t('employees.messages.employeeLimitReachedDescription', {
+                    limit: planLimits.maxEmployees,
+                    plan: tenantPlan
+                  }) || `You've reached the maximum of ${planLimits.maxEmployees} employee${planLimits.maxEmployees > 1 ? 's' : ''} for your ${tenantPlan} plan.`}
+                  {' '}<a href="/dashboard/subscription" className="underline font-medium">
+                    {t('employees.messages.upgradePlan') || 'Upgrade your plan'}
+                  </a> {t('employees.messages.toAddMoreEmployees') || 'to add more employees'}.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* User login limit reached warning */}
+        {employeesWithLogin >= planLimits.maxUsers && (
+          <div className="p-4 border rounded-lg bg-orange-50 dark:bg-orange-950/20 border-orange-200 dark:border-orange-800">
+            <div className="flex items-center gap-2">
+              <IconKey className="h-5 w-5 text-orange-600" />
+              <div>
+                <p className="font-semibold text-orange-900 dark:text-orange-100">
+                  {t('employees.messages.userLimitReached') || 'User Login Limit Reached'}
+                </p>
+                <p className="text-sm text-orange-700 dark:text-orange-300">
+                  {t('employees.messages.userLimitReachedDescription', {
+                    limit: planLimits.maxUsers,
+                    plan: tenantPlan
+                  }) || `You've reached the maximum of ${planLimits.maxUsers} user login${planLimits.maxUsers > 1 ? 's' : ''} for your ${tenantPlan} plan.`}
+                  {' '}You can still add employees, but cannot enable login for more users.
+                  {' '}<a href="/dashboard/subscription" className="underline font-medium">
+                    {t('employees.messages.upgradePlan') || 'Upgrade your plan'}
+                  </a> {t('employees.messages.toAddMoreUsers') || 'to enable login for more employees'}.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
 
       {/* Filters */}
       <div className="flex flex-col sm:flex-row gap-4">

@@ -58,6 +58,7 @@ export async function getUserTenants(userId: string) {
         id: membership.tenant.id,
         name: membership.tenant.name,
         slug: membership.tenant.slug,
+        plan: membership.tenant.plan, // Add tenant plan field
         role: membership.role,
         status: membership.tenant.status,
         subscription: activeSubscription
@@ -115,6 +116,7 @@ export async function getUserTenant(userId: string, tenantId: string) {
       id: membership.tenant.id,
       name: membership.tenant.name,
       slug: membership.tenant.slug,
+      plan: membership.tenant.plan, // Add tenant plan field
       role: membership.role,
       databaseUrl: membership.tenant.databaseUrl,
       status: membership.tenant.status,

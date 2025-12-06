@@ -31,9 +31,10 @@ export const DEFAULT_MODULES = [
   { name: 'reports', displayName: 'Reports', description: 'Analytics and reporting', category: 'management', sortOrder: 7 },
   { name: 'settings', displayName: 'Settings', description: 'System settings and configuration', category: 'management', sortOrder: 8 },
   { name: 'user_management', displayName: 'User Management', description: 'Employee and user management', category: 'management', sortOrder: 9 },
-  { name: 'financial', displayName: 'Financial', description: 'Financial management and accounting', category: 'management', sortOrder: 10 },
-  { name: 'promotions', displayName: 'Promotions', description: 'Discount and promotion management', category: 'sales', sortOrder: 11 },
-  { name: 'sync', displayName: 'Data Sync', description: 'Data synchronization', category: 'core', sortOrder: 12 }
+  { name: 'employees', displayName: 'Employees', description: 'Employee management and records', category: 'management', sortOrder: 10 },
+  { name: 'financial', displayName: 'Financial', description: 'Financial management and accounting', category: 'management', sortOrder: 11 },
+  { name: 'promotions', displayName: 'Promotions', description: 'Discount and promotion management', category: 'sales', sortOrder: 12 },
+  { name: 'sync', displayName: 'Data Sync', description: 'Data synchronization', category: 'core', sortOrder: 13 }
 ] as const
 
 /**
