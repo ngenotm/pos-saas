@@ -54,6 +54,15 @@ export async function GET(request: NextRequest) {
     // Get employees with pagination
     const employees = await tenantDb.employee.findMany({
       where,
+      include: {
+        roleRef: {
+          select: {
+            id: true,
+            name: true,
+            description: true
+          }
+        }
+      },
       orderBy: { createdAt: 'desc' },
       skip: (page - 1) * limit,
       take: limit,
@@ -125,6 +134,28 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Find or create role
+    let roleRecord = null
+    try {
+      roleRecord = await tenantDb.role.findFirst({
+        where: { name: role }
+      })
+
+      if (!roleRecord) {
+        // Create role if it doesn't exist
+        roleRecord = await tenantDb.role.create({
+          data: {
+            name: role,
+            description: `Auto-created role for ${role}`,
+            isActive: true,
+            isDefault: role === 'Cashier' // Set Cashier as default for backward compatibility
+          }
+        })
+      }
+    } catch (error) {
+      console.warn('Role table might not exist, proceeding without roleId:', error)
+    }
+
     // Create employee
     const employee = await tenantDb.employee.create({
       data: {
@@ -132,7 +163,8 @@ export async function POST(request: NextRequest) {
         lastName,
         email: email || null,
         phone: phone || null,
-        role,
+        role, // Keep for backward compatibility
+        roleId: roleRecord?.id, // Add the optional roleId
         hourlyRate: hourlyRate ? parseFloat(hourlyRate) : null,
         hiredAt: hiredAt ? new Date(hiredAt) : null,
         isActive: isActive !== undefined ? isActive : true,

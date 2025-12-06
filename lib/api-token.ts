@@ -1,6 +1,7 @@
 import { randomBytes, createHash } from 'crypto'
 import bcrypt from 'bcryptjs'
 import { mainPrisma } from '@/lib/prisma-main'
+import { hasPermission, isAdministrator, EMPLOYEE_ROLES } from '@/lib/security-roles'
 
 /**
  * Generate a secure random API token
@@ -80,6 +81,33 @@ export async function validateToken(token: string) {
     return apiToken
   } catch (error) {
     console.error('Token validation error:', error)
+    return null
+  }
+}
+
+/**
+ * Validate an API token and return associated data with role-based permissions
+ * @param token - The plaintext token from the request
+ * @returns The ApiToken record with tenant, user info, and permission checker, or null if invalid
+ */
+export async function validateTokenWithPermissions(token: string) {
+  try {
+    const apiToken = await validateToken(token)
+    
+    if (!apiToken) {
+      return null
+    }
+    
+    // Add permission checker functions
+    return {
+      ...apiToken,
+      hasPermission: (module: string, permission: string) => 
+        hasPermission(apiToken.user.role as any, module as any, permission as any),
+      isAdministrator: () => isAdministrator(apiToken.user.role as any),
+      getUserRole: () => apiToken.user.role,
+    }
+  } catch (error) {
+    console.error('Token validation with permissions error:', error)
     return null
   }
 }

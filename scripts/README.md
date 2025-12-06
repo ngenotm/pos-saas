@@ -86,3 +86,75 @@ UNIQUE(productId, taxId)      -- Prevent duplicate assignments
 - Detailed error logging with tenant identification
 - Graceful handling of missing database URLs
 - Safe cleanup of database connections
+
+## Tenant Owner Admin Seeding
+
+### Purpose
+The admin seeding scripts set up tenant owners as administrators with full system permissions in their tenant databases.
+
+### Scripts
+- `seed-tenant-admin.ts` - Core seeding logic for creating admin roles and permissions
+- `setup-admin.ts` - Simple wrapper to seed all tenants at once
+
+### Usage
+
+#### Seed All Tenants (Recommended)
+```bash
+npx tsx scripts/setup-admin.ts
+```
+
+#### Seed Specific Tenant
+```bash
+npx tsx scripts/seed-tenant-admin.ts <tenant-id>
+```
+
+#### Seed All Tenants (Alternative)
+```bash
+npx tsx scripts/seed-tenant-admin.ts all
+```
+
+### What Gets Created
+
+#### System Modules (12 total)
+- Dashboard
+- Employee Management  
+- Role Management
+- Product Management
+- Inventory Management
+- Customer Management
+- Order Management
+- Store Management
+- Promotion Management
+- Reports & Analytics
+- Settings
+- API Tokens
+
+#### Administrator Role
+- **Name**: Administrator
+- **Description**: Full system access and administrative privileges
+- **Permissions**: Full access (read, write, delete, admin) to ALL modules
+
+#### Employee Record
+- Links tenant owner's User account to Employee record
+- Assigns Administrator role
+- Sets as active with hire date
+
+### After Running
+Tenant owners will have:
+- 🎯 Full access to all system features
+- 🔐 Ability to create and manage other roles
+- 👥 Employee management capabilities
+- ⚙️ Access to all administrative functions
+- 📊 Access to all reports and analytics
+
+### Safety Features
+- **Idempotent**: Safe to run multiple times (uses upsert operations)
+- **Error handling**: Continues with other tenants if one fails
+- **Verification**: Outputs detailed confirmation of created records
+- **Non-destructive**: Won't overwrite existing admin configurations
+
+### Prerequisites
+- PostgreSQL databases for all tenants
+- Existing tenant owner User records
+- Valid tenant database connections
+- Proper Prisma schema setup

@@ -2,6 +2,15 @@ import { PrismaClient as MainPrismaClient } from '../node_modules/.prisma/client
 import { PrismaPg } from '@prisma/adapter-pg'
 import { Pool } from 'pg'
 
+// Load environment variables for scripts
+if (process.env.NODE_ENV !== 'production') {
+  try {
+    require('dotenv').config()
+  } catch (error) {
+    // dotenv is not required in production
+  }
+}
+
 const globalForPrisma = globalThis as unknown as {
   mainPrisma: MainPrismaClient | undefined
   pool: Pool | undefined

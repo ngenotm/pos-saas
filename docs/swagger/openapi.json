@@ -1,0 +1,169 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "POS SaaS API Documentation",
+    "version": "1.0.0",
+    "description": "Comprehensive API documentation for POS SaaS multi-tenant system with role-based access control",
+    "contact": {
+      "name": "API Support",
+      "email": "support@possaas.com"
+    },
+    "license": {
+      "name": "MIT",
+      "url": "https://opensource.org/licenses/MIT"
+    }
+  },
+  "servers": [
+    {
+      "url": "http://localhost:3000",
+      "description": "Development server"
+    },
+    {
+      "url": "https://api.possaas.com",
+      "description": "Production server"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Authentication",
+      "description": "User authentication and session management endpoints"
+    },
+    {
+      "name": "Permissions",
+      "description": "Role-based permission management"
+    },
+    {
+      "name": "Tenants",
+      "description": "Multi-tenant management operations"
+    },
+    {
+      "name": "Employees",
+      "description": "Employee management and role assignment"
+    },
+    {
+      "name": "Roles",
+      "description": "Role and permission module management"
+    },
+    {
+      "name": "Users",
+      "description": "User account management"
+    },
+    {
+      "name": "Stores",
+      "description": "Store location management"
+    },
+    {
+      "name": "Products",
+      "description": "Product catalog and inventory"
+    },
+    {
+      "name": "Customers",
+      "description": "Customer relationship management"
+    },
+    {
+      "name": "Orders",
+      "description": "Order processing and management"
+    }
+  ],
+  "paths": {},
+  "components": {
+    "securitySchemes": {
+      "nextAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "NextAuth session token"
+      },
+      "cookieAuth": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "next-auth.session-token",
+        "description": "NextAuth session cookie"
+      }
+    },
+    "schemas": {},
+    "responses": {
+      "UnauthorizedError": {
+        "description": "Authentication required",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "error": {
+                  "type": "string",
+                  "example": "Unauthorized"
+                }
+              }
+            }
+          }
+        }
+      },
+      "NotFoundError": {
+        "description": "Resource not found",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "error": {
+                  "type": "string",
+                  "example": "Not found"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ValidationError": {
+        "description": "Invalid request parameters",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "error": {
+                  "type": "string",
+                  "example": "Validation failed"
+                },
+                "details": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "ServerError": {
+        "description": "Internal server error",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "error": {
+                  "type": "string",
+                  "example": "Internal server error"
+                },
+                "details": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "security": [
+    {
+      "nextAuth": []
+    },
+    {
+      "cookieAuth": []
+    }
+  ]
+}

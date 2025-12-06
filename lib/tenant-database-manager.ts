@@ -486,7 +486,71 @@ export class TenantDatabaseManager {
         )
       `)
 
+      // ====================================
+      // ROLE-BASED ACCESS CONTROL TABLES
+      // ====================================
+
+      // Create roles table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS roles (
+          id TEXT PRIMARY KEY,
+          name TEXT UNIQUE NOT NULL,
+          description TEXT,
+          "isActive" BOOLEAN NOT NULL DEFAULT true,
+          "isDefault" BOOLEAN NOT NULL DEFAULT false,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+      `)
+
+      // Create modules table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS modules (
+          id TEXT PRIMARY KEY,
+          name TEXT UNIQUE NOT NULL,
+          "displayName" TEXT NOT NULL,
+          description TEXT,
+          category TEXT,
+          "isActive" BOOLEAN NOT NULL DEFAULT true,
+          "sortOrder" INTEGER NOT NULL DEFAULT 0,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+      `)
+
+      // Create role_modules junction table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS role_modules (
+          id TEXT PRIMARY KEY,
+          "roleId" TEXT NOT NULL,
+          "moduleId" TEXT NOT NULL,
+          "canRead" BOOLEAN NOT NULL DEFAULT false,
+          "canWrite" BOOLEAN NOT NULL DEFAULT false,
+          "canDelete" BOOLEAN NOT NULL DEFAULT false,
+          "canAdmin" BOOLEAN NOT NULL DEFAULT false,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "role_modules_roleId_fkey" FOREIGN KEY ("roleId") REFERENCES roles(id) ON DELETE CASCADE,
+          CONSTRAINT "role_modules_moduleId_fkey" FOREIGN KEY ("moduleId") REFERENCES modules(id) ON DELETE CASCADE
+        )
+      `)
+
+      // Add unique constraint for role-module combination
+      await pool.query(`
+        CREATE UNIQUE INDEX IF NOT EXISTS "role_modules_roleId_moduleId_key" ON role_modules("roleId", "moduleId")
+      `)
+
+      // Add indexes for better performance
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "role_modules_roleId_idx" ON role_modules("roleId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "role_modules_moduleId_idx" ON role_modules("moduleId")
+      `)
+
       // Create employees table (before orders - required for foreign key)
+      // Note: roleId foreign key constraint will be added later after RBAC data is seeded
       await pool.query(`
         CREATE TABLE IF NOT EXISTS employees (
           id TEXT PRIMARY KEY,
@@ -495,6 +559,7 @@ export class TenantDatabaseManager {
           "lastName" TEXT NOT NULL,
           email TEXT UNIQUE,
           phone TEXT,
+          "roleId" TEXT,
           role TEXT NOT NULL,
           "hourlyRate" DECIMAL(10, 2),
           "isActive" BOOLEAN NOT NULL DEFAULT true,
@@ -503,6 +568,8 @@ export class TenantDatabaseManager {
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
       `)
+
+      // Note: Index for roleId will be created after ALTER TABLE statements
 
       // Create pos_devices table (before orders - required for foreign key)
       await pool.query(`
@@ -842,6 +909,24 @@ export class TenantDatabaseManager {
         CREATE INDEX IF NOT EXISTS "inventory_transactions_variantCombinationId_idx" ON inventory_transactions("variantCombinationId")
       `)
 
+      // Add roleId column to employees table if it doesn't exist
+      // Note: Foreign key constraint is added after RBAC seeding
+      await pool.query(`
+        DO $$ BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'employees' AND column_name = 'roleId'
+          ) THEN
+            ALTER TABLE employees ADD COLUMN "roleId" TEXT;
+          END IF;
+        END $$;
+      `)
+      
+      // Create index for roleId in employees if it doesn't exist
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "employees_roleId_idx" ON employees("roleId")
+      `)
+
       // Create promotions table
       await pool.query(`
         CREATE TABLE IF NOT EXISTS promotions (
@@ -1102,6 +1187,187 @@ export class TenantDatabaseManager {
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "partial_quantity_fixed_price_products_productId_idx" ON partial_quantity_fixed_price_products("productId")
+      `)
+
+      // ====================================
+      // SEED ROLE-BASED ACCESS CONTROL DATA
+      // ====================================
+      
+      console.log('🔄 Seeding roles and modules...')
+
+      // Insert default modules
+      await pool.query(`
+        INSERT INTO modules (id, name, "displayName", description, category, "sortOrder") VALUES
+        (gen_random_uuid()::text, 'dashboard', 'Dashboard', 'Main dashboard and overview', 'core', 1),
+        (gen_random_uuid()::text, 'products', 'Products', 'Product management', 'inventory', 2),
+        (gen_random_uuid()::text, 'inventory', 'Inventory', 'Stock and inventory tracking', 'inventory', 3),
+        (gen_random_uuid()::text, 'orders', 'Orders', 'Order management and processing', 'sales', 4),
+        (gen_random_uuid()::text, 'customers', 'Customers', 'Customer management', 'sales', 5),
+        (gen_random_uuid()::text, 'suppliers', 'Suppliers', 'Supplier management', 'inventory', 6),
+        (gen_random_uuid()::text, 'reports', 'Reports', 'Analytics and reporting', 'management', 7),
+        (gen_random_uuid()::text, 'settings', 'Settings', 'System settings and configuration', 'management', 8),
+        (gen_random_uuid()::text, 'user_management', 'User Management', 'Employee and user management', 'management', 9),
+        (gen_random_uuid()::text, 'financial', 'Financial', 'Financial management and accounting', 'management', 10),
+        (gen_random_uuid()::text, 'promotions', 'Promotions', 'Discount and promotion management', 'sales', 11),
+        (gen_random_uuid()::text, 'sync', 'Data Sync', 'Data synchronization', 'core', 12)
+        ON CONFLICT (name) DO NOTHING
+      `)
+
+      // Insert default roles
+      await pool.query(`
+        INSERT INTO roles (id, name, description, "isDefault") VALUES
+        (gen_random_uuid()::text, 'Administrator', 'Full system access', false),
+        (gen_random_uuid()::text, 'Store Manager', 'Store management and operations', false),
+        (gen_random_uuid()::text, 'Assistant Manager', 'Assistant management role', false),
+        (gen_random_uuid()::text, 'Inventory Manager', 'Inventory and product management', false),
+        (gen_random_uuid()::text, 'Cashier', 'Point of sale operations', true),
+        (gen_random_uuid()::text, 'Sales Associate', 'Sales and customer service', false),
+        (gen_random_uuid()::text, 'Customer Service', 'Customer support and service', false),
+        (gen_random_uuid()::text, 'Security', 'Security and monitoring', false),
+        (gen_random_uuid()::text, 'Maintenance', 'System maintenance', false)
+        ON CONFLICT (name) DO NOTHING
+      `)
+
+      // Set up default permissions for Administrator role (full access)
+      await pool.query(`
+        WITH admin_role AS (
+          SELECT id FROM roles WHERE name = 'Administrator'
+        )
+        INSERT INTO role_modules (id, "roleId", "moduleId", "canRead", "canWrite", "canDelete", "canAdmin")
+        SELECT 
+          gen_random_uuid()::text,
+          admin_role.id,
+          modules.id,
+          true,
+          true,
+          true,
+          true
+        FROM admin_role, modules
+        ON CONFLICT ("roleId", "moduleId") DO NOTHING
+      `)
+
+      // Set up default permissions for Store Manager role
+      await pool.query(`
+        WITH manager_role AS (
+          SELECT id FROM roles WHERE name = 'Store Manager'
+        )
+        INSERT INTO role_modules (id, "roleId", "moduleId", "canRead", "canWrite", "canDelete", "canAdmin")
+        SELECT 
+          gen_random_uuid()::text,
+          manager_role.id,
+          modules.id,
+          true,
+          CASE 
+            WHEN modules.name IN ('settings', 'user_management', 'sync') THEN false 
+            ELSE true 
+          END,
+          CASE 
+            WHEN modules.name IN ('financial', 'settings', 'user_management', 'sync') THEN false 
+            ELSE true 
+          END,
+          false
+        FROM manager_role, modules
+        ON CONFLICT ("roleId", "moduleId") DO NOTHING
+      `)
+
+      // Set up default permissions for Cashier role
+      await pool.query(`
+        WITH cashier_role AS (
+          SELECT id FROM roles WHERE name = 'Cashier'
+        ),
+        cashier_modules AS (
+          SELECT id FROM modules 
+          WHERE name IN ('dashboard', 'products', 'inventory', 'orders', 'customers', 'promotions')
+        )
+        INSERT INTO role_modules (id, "roleId", "moduleId", "canRead", "canWrite", "canDelete", "canAdmin")
+        SELECT 
+          gen_random_uuid()::text,
+          cashier_role.id,
+          cashier_modules.id,
+          true,
+          CASE 
+            WHEN modules.name IN ('orders', 'customers') THEN true 
+            ELSE false 
+          END,
+          false,
+          false
+        FROM cashier_role, cashier_modules
+        JOIN modules ON cashier_modules.id = modules.id
+        ON CONFLICT ("roleId", "moduleId") DO NOTHING
+      `)
+
+      // Set up default permissions for Inventory Manager role
+      await pool.query(`
+        WITH inventory_role AS (
+          SELECT id FROM roles WHERE name = 'Inventory Manager'
+        ),
+        inventory_modules AS (
+          SELECT id FROM modules 
+          WHERE name IN ('dashboard', 'products', 'inventory', 'orders', 'customers', 'suppliers', 'reports', 'promotions', 'sync')
+        )
+        INSERT INTO role_modules (id, "roleId", "moduleId", "canRead", "canWrite", "canDelete", "canAdmin")
+        SELECT 
+          gen_random_uuid()::text,
+          inventory_role.id,
+          inventory_modules.id,
+          true,
+          CASE 
+            WHEN modules.name IN ('products', 'inventory', 'suppliers') THEN true 
+            ELSE false 
+          END,
+          CASE 
+            WHEN modules.name IN ('products', 'inventory') THEN true 
+            ELSE false 
+          END,
+          false
+        FROM inventory_role, inventory_modules
+        JOIN modules ON inventory_modules.id = modules.id
+        ON CONFLICT ("roleId", "moduleId") DO NOTHING
+      `)
+
+      // Set up default permissions for Sales Associate role
+      await pool.query(`
+        WITH sales_role AS (
+          SELECT id FROM roles WHERE name = 'Sales Associate'
+        ),
+        sales_modules AS (
+          SELECT id FROM modules 
+          WHERE name IN ('dashboard', 'products', 'inventory', 'orders', 'customers', 'reports', 'promotions')
+        )
+        INSERT INTO role_modules (id, "roleId", "moduleId", "canRead", "canWrite", "canDelete", "canAdmin")
+        SELECT 
+          gen_random_uuid()::text,
+          sales_role.id,
+          sales_modules.id,
+          true,
+          CASE 
+            WHEN modules.name IN ('orders', 'customers', 'promotions') THEN true 
+            ELSE false 
+          END,
+          CASE 
+            WHEN modules.name IN ('customers') THEN true 
+            ELSE false 
+          END,
+          false
+        FROM sales_role, sales_modules
+        JOIN modules ON sales_modules.id = modules.id
+        ON CONFLICT ("roleId", "moduleId") DO NOTHING
+      `)
+
+      console.log('✅ Roles and modules seeded successfully')
+
+      // Add foreign key constraint for employees.roleId -> roles.id after roles are seeded
+      await pool.query(`
+        DO $$ BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints 
+            WHERE constraint_name = 'employees_roleId_fkey' 
+            AND table_name = 'employees'
+          ) THEN
+            ALTER TABLE employees ADD CONSTRAINT "employees_roleId_fkey" 
+              FOREIGN KEY ("roleId") REFERENCES roles(id) ON DELETE RESTRICT;
+          END IF;
+        END $$;
       `)
 
       // Seed default payment methods

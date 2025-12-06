@@ -448,16 +448,19 @@ model Employee {
   lastName    String
   email       String?  @unique // Made optional - can be null or auto-generated internal email
   phone       String?
-  role        String
+  roleId      String?  // Optional foreign key to Role table
+  role        String   // Keep the old string field for backward compatibility
   hourlyRate  Decimal? @db.Decimal(10, 2)
   isActive    Boolean  @default(true)
   hiredAt     DateTime?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
+  roleRef     Role?    @relation(fields: [roleId], references: [id], onDelete: Restrict)
   attendances EmployeeAttendance[]
   orders      Order[]
 
+  @@index([roleId])
   @@map("employees")
 }
 
@@ -791,3 +794,60 @@ enum TaxType {
   INCLUDE       // Tax included in price
   EXCLUDE       // Tax added to price
 }
+
+// ====================================
+// ROLE-BASED ACCESS CONTROL (RBAC)
+// ====================================
+
+model Role {
+  id          String   @id @default(cuid())
+  name        String   @unique // e.g., "Administrator", "Store Manager", "Cashier"
+  description String?
+  isActive    Boolean  @default(true)
+  isDefault   Boolean  @default(false) // Default role for new employees
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  roleModules RoleModule[]  // Modules this role can access
+  employees   Employee[]    // Employees with this role
+
+  @@map("roles")
+}
+
+model Module {
+  id          String   @id @default(cuid())
+  name        String   @unique // e.g., "dashboard", "products", "inventory"
+  displayName String          // e.g., "Dashboard", "Products", "Inventory"
+  description String?
+  category    String?         // e.g., "core", "sales", "management"
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  roleModules RoleModule[]  // Roles that can access this module
+
+  @@map("modules")
+}
+
+model RoleModule {
+  id        String   @id @default(cuid())
+  roleId    String
+  moduleId  String
+  canRead   Boolean  @default(false)
+  canWrite  Boolean  @default(false)
+  canDelete Boolean  @default(false)
+  canAdmin  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  module    Module   @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, moduleId])
+  @@index([roleId])
+  @@index([moduleId])
+  @@map("role_modules")
+}
+
+

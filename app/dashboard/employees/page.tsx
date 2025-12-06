@@ -3,6 +3,10 @@
 import { useEffect, useState } from "react"
 import { useLocaleContext } from "@/components/locale-provider"
 import { Button } from "@/components/ui/button"
+import { ModuleGuard } from "@/components/auth/ModuleGuard"
+import { PermissionGuard } from "@/components/auth/PermissionGuard"
+import { SessionDebugger } from "@/components/debug/session-debugger"
+import { PermissionChecker } from "@/components/debug/permission-checker"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -68,6 +72,16 @@ interface Pagination {
 // Helper function to get translated role
 const getTranslatedRole = (role: string, t: any) => {
   return t(`employees.roles.${role}`) || role
+}
+
+// Helper function to get role display name
+const getRoleDisplayName = (employee: any, t: any) => {
+  // If we have roleRef from the relationship, use that
+  if (employee.roleRef?.name) {
+    return getTranslatedRole(employee.roleRef.name, t)
+  }
+  // Fallback to the string role field
+  return getTranslatedRole(employee.role, t)
 }
 
 export default function EmployeesPage() {  
@@ -308,20 +322,29 @@ export default function EmployeesPage() {
   }
 
   return (
-    <div className="flex-1 space-y-4 p-4 md:p-8 pt-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h1 className="text-3xl font-bold">{t('employees.title')}</h1>
-          <p className="text-muted-foreground mt-1">
-            {t('employees.subtitle')}
-          </p>
+    <ModuleGuard moduleId="employee-management">
+      <div className="flex-1 space-y-4 p-4 md:p-8 pt-6">
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+          <div>
+            <h1 className="text-3xl font-bold">{t('employees.title')}</h1>
+            <p className="text-muted-foreground mt-1">
+              {t('employees.subtitle')}
+            </p>
+          </div>
+          <PermissionGuard moduleId="employee-management" action="create">
+            <Button onClick={openCreateDialog}>
+              <IconPlus className="h-4 w-4 mr-2" />
+              {t('employees.addEmployee')}
+            </Button>
+          </PermissionGuard>
         </div>
-        <Button onClick={openCreateDialog}>
-          <IconPlus className="h-4 w-4 mr-2" />
-          {t('employees.addEmployee')}
-        </Button>
-      </div>
+
+        {/* Debug Components */}
+        <div className="space-y-4">
+          <SessionDebugger />
+          <PermissionChecker />
+        </div>
 
       {/* Filters */}
       <div className="flex flex-col sm:flex-row gap-4">
@@ -358,7 +381,9 @@ export default function EmployeesPage() {
               <TableHead>{t('employees.tableHeaders.hourlyRate')}</TableHead>
               <TableHead>{t('employees.tableHeaders.hireDate')}</TableHead>
               <TableHead>{t('employees.tableHeaders.status')}</TableHead>
-              <TableHead className="text-right">{t('employees.tableHeaders.actions')}</TableHead>
+              <PermissionGuard moduleId="employee-management" action={['update', 'delete']}>
+                <TableHead className="text-right">{t('employees.tableHeaders.actions')}</TableHead>
+              </PermissionGuard>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -391,7 +416,7 @@ export default function EmployeesPage() {
                   </TableCell>
                   <TableCell>{employee.email}</TableCell>
                   <TableCell>{employee.phone || "-"}</TableCell>
-                  <TableCell>{getTranslatedRole(employee.role, t)}</TableCell>
+                  <TableCell>{getRoleDisplayName(employee, t)}</TableCell>
                   <TableCell>
                     {employee.hourlyRate
                       ? `$${parseFloat(employee.hourlyRate.toString()).toFixed(2)}`
@@ -409,50 +434,58 @@ export default function EmployeesPage() {
                       {employee.isActive ? t('employees.active') : t('employees.inactive')}
                     </Badge>
                   </TableCell>
-                  <TableCell className="text-right">
-                    <div className="flex justify-end gap-2">
-                      {employee.userId ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleDisableLogin(employee)}
-                          title={t('employees.actions.disableLogin')}
-                        >
-                          <IconX className="h-4 w-4 text-orange-500" />
-                        </Button>
-                      ) : (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleEnableLogin(employee)}
-                          title={t('employees.actions.enableLogin')}
-                        >
-                          <IconKey className="h-4 w-4 text-green-500" />
-                        </Button>
-                      )}
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => openEditDialog(employee)}
-                        title={t('employees.actions.edit')}
-                      >
-                        <IconPencil className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() =>
-                          handleDelete(
-                            employee.id,
-                            `${employee.firstName} ${employee.lastName}`
-                          )
-                        }
-                        title={t('employees.actions.delete')}
-                      >
-                        <IconTrash className="h-4 w-4 text-destructive" />
-                      </Button>
-                    </div>
-                  </TableCell>
+                  <PermissionGuard moduleId="employee-management" action={['update', 'delete']}>
+                    <TableCell className="text-right">
+                      <div className="flex justify-end gap-2">
+                        <PermissionGuard moduleId="employee-management" action="update">
+                          {employee.userId ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleDisableLogin(employee)}
+                              title={t('employees.actions.disableLogin')}
+                            >
+                              <IconX className="h-4 w-4 text-orange-500" />
+                            </Button>
+                          ) : (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleEnableLogin(employee)}
+                              title={t('employees.actions.enableLogin')}
+                            >
+                              <IconKey className="h-4 w-4 text-green-500" />
+                            </Button>
+                          )}
+                        </PermissionGuard>
+                        <PermissionGuard moduleId="employee-management" action="update">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => openEditDialog(employee)}
+                            title={t('employees.actions.edit')}
+                          >
+                            <IconPencil className="h-4 w-4" />
+                          </Button>
+                        </PermissionGuard>
+                        <PermissionGuard moduleId="employee-management" action="delete">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() =>
+                              handleDelete(
+                                employee.id,
+                                `${employee.firstName} ${employee.lastName}`
+                              )
+                            }
+                            title={t('employees.actions.delete')}
+                          >
+                            <IconTrash className="h-4 w-4 text-destructive" />
+                          </Button>
+                        </PermissionGuard>
+                      </div>
+                    </TableCell>
+                  </PermissionGuard>
                 </TableRow>
               ))
             )}
@@ -589,6 +622,7 @@ export default function EmployeesPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+      </div>
+    </ModuleGuard>
   )
 }

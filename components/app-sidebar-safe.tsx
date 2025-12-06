@@ -21,6 +21,9 @@ import {
   IconReceipt2,
   IconWallet,
   IconPercentage,
+  IconShield,
+  IconBoxMultiple,
+  IconLock,
 } from "@tabler/icons-react"
 
 import { NavDocuments } from "@/components/nav-documents"
@@ -132,6 +135,21 @@ const fallbackData = {
       title: "API Tokens",
       url: "/dashboard/api-tokens",
       icon: IconKey,
+    },
+    {
+      title: "Roles",
+      url: "/dashboard/roles",
+      icon: IconShield,
+    },
+    {
+      title: "Modules",
+      url: "/dashboard/modules",
+      icon: IconBoxMultiple,
+    },
+    {
+      title: "Permissions",
+      url: "/dashboard/permissions",
+      icon: IconLock,
     },
     {
       title: "Subscription",

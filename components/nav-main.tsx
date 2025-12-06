@@ -11,6 +11,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
+import { ModuleGuard } from "@/components/auth/ModuleGuard"
 
 export function NavMain({
   items,
@@ -19,6 +20,7 @@ export function NavMain({
     title: string
     url: string
     icon?: Icon
+    moduleId?: string
   }[]
 }) {
   return (
@@ -44,16 +46,34 @@ export function NavMain({
           </SidebarMenuItem>
         </SidebarMenu>
         <SidebarMenu>
-          {items.map((item) => (
-            <SidebarMenuItem key={item.title}>
-              <SidebarMenuButton tooltip={item.title} asChild>
-                <Link href={item.url}>
-                  {item.icon && <item.icon />}
-                  <span>{item.title}</span>
-                </Link>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          ))}
+          {items.map((item) => {
+            const navItem = (
+              <SidebarMenuItem key={item.title}>
+                <SidebarMenuButton tooltip={item.title} asChild>
+                  <Link href={item.url}>
+                    {item.icon && <item.icon />}
+                    <span>{item.title}</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )
+
+            // If moduleId is provided, wrap with ModuleGuard
+            if (item.moduleId) {
+              return (
+                <ModuleGuard 
+                  key={item.title}
+                  moduleId={item.moduleId}
+                  fallback={null}
+                  loading={null}
+                >
+                  {navItem}
+                </ModuleGuard>
+              )
+            }
+
+            return navItem
+          })}
         </SidebarMenu>
       </SidebarGroupContent>
     </SidebarGroup>

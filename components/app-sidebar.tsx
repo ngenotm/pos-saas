@@ -32,6 +32,9 @@ import {
   IconReceipt2,
   IconWallet,
   IconPercentage,
+  IconShield,
+  IconBoxMultiple,
+  IconLock,
 } from "@tabler/icons-react"
 import { useLocaleContext } from './locale-provider'
 
@@ -61,101 +64,139 @@ const data = {
       title: "Dashboard",
       url: "/dashboard",
       icon: IconDashboard,
+      moduleId: "dashboard"
     },
     {
       title: "Stores",
       url: "/dashboard/stores",
       icon: IconBuilding,
+      moduleId: "store-management"
     },
     {
       title: "Customers",
       url: "/dashboard/customers",
       icon: IconUsers,
+      moduleId: "customer-management"
     },
     {
       title: "Employees",
       url: "/dashboard/employees",
       icon: IconId,
+      moduleId: "employee-management"
     },
     {
       title: "Team Members",
       url: "/dashboard/members",
       icon: IconUsersGroup,
+      moduleId: "team-management"
     },
     {
       title: "Attendance",
       url: "/dashboard/attendance",
       icon: IconClockHour4,
+      moduleId: "attendance-management"
     },
     {
       title: "Categories",
       url: "/dashboard/categories",
       icon: IconListDetails,
+      moduleId: "category-management"
     },
     {
       title: "Promotions",
       url: "/dashboard/promotions",
       icon: IconPercentage,
+      moduleId: "promotion-management"
     },
     {
       title: "Products",
       url: "/dashboard/products",
       icon: IconPackage,
+      moduleId: "product-management"
     },
     {
       title: "Master Variants",
       url: "/dashboard/master-variants",
       icon: IconAdjustments,
+      moduleId: "variant-management"
     },
     {
       title: "Product Variants",
       url: "/dashboard/product-variants",
       icon: IconTag,
+      moduleId: "variant-management"
     },
     {
       title: "Taxes",
       url: "/dashboard/taxes",
       icon: IconReceipt2,
+      moduleId: "tax-management"
     },
     {
       title: "Payment Methods",
       url: "/dashboard/payment-methods",
       icon: IconWallet,
+      moduleId: "payment-management"
     },
     {
       title: "Inventory",
       url: "/dashboard/inventory",
       icon: IconPackageImport,
+      moduleId: "inventory-management"
     },
     {
       title: "Stock Adjustment",
       url: "/dashboard/stock-adjustment",
       icon: IconAdjustments,
+      moduleId: "inventory-management"
     },
     {
       title: "Orders",
       url: "/dashboard/orders",
       icon: IconReceipt,
+      moduleId: "order-management"
     },
     {
       title: "POS Devices",
       url: "/dashboard/pos-devices",
       icon: IconDeviceDesktop,
+      moduleId: "pos-management"
     },
     {
       title: "API Tokens",
       url: "/dashboard/api-tokens",
       icon: IconKey,
+      moduleId: "api-management"
+    },
+    {
+      title: "Roles",
+      url: "/dashboard/roles",
+      icon: IconShield,
+      moduleId: "role-management"
+    },
+    {
+      title: "Modules",
+      url: "/dashboard/modules",
+      icon: IconBoxMultiple,
+      moduleId: "module-management"
+    },
+    {
+      title: "Permissions",
+      url: "/dashboard/permissions",
+      icon: IconLock,
+      moduleId: "permission-management"
     },
     {
       title: "Subscription",
       url: "/dashboard/subscription",
       icon: IconCreditCard,
+      moduleId: "subscription-management"
     },
     {
       title: "Payments",
       url: "/dashboard/payments",
       icon: IconReceipt,
+      moduleId: "payment-history"
     }           
   ],
   navClouds: [

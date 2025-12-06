@@ -55,28 +55,24 @@ interface EmployeeFormProps {
   onSuccess: () => void
 }
 
-// Employee roles with English keys for API compatibility
-const EMPLOYEE_ROLES = [
-  "Cashier",
-  "Sales Associate", 
-  "Store Manager",
-  "Assistant Manager",
-  "Inventory Manager",
-  "Customer Service",
-  "Security",
-  "Maintenance",
-  "Administrator",
-]
-
 // Helper function to get translated role
 const getTranslatedRole = (role: string, t: any) => {
   return t(`employees.roles.${role}`) || role
+}
+
+interface Role {
+  id: string
+  name: string
+  description: string | null
 }
 
 export function EmployeeForm({ employee, isOpen, onClose, onSuccess }: EmployeeFormProps) {
   const { t } = useLocaleContext()
   const isEditMode = !!employee
   const [submitting, setSubmitting] = useState(false)
+  const [roles, setRoles] = useState<Role[]>([])
+  const [loadingRoles, setLoadingRoles] = useState(false)
+  const [mounted, setMounted] = useState(false)
   const [formData, setFormData] = useState<EmployeeFormData>({
     firstName: "",
     lastName: "",
@@ -88,10 +84,37 @@ export function EmployeeForm({ employee, isOpen, onClose, onSuccess }: EmployeeF
     isActive: true,
   })
 
+  // Handle client-side mounting
+  useEffect(() => {
+    setMounted(true)
+  }, [])
+
+  // Fetch roles when dialog opens
+  useEffect(() => {
+    if (isOpen && roles.length === 0 && mounted) {
+      fetchRoles()
+    }
+  }, [isOpen, mounted])
+
   // Reset form when employee changes or dialog opens
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && mounted) {
       if (employee) {
+        // Format date safely on client side only with consistent timezone
+        const formatDate = (dateString: string | null) => {
+          if (!dateString || typeof window === 'undefined') return ""
+          try {
+            const date = new Date(dateString)
+            // Ensure consistent formatting regardless of locale/timezone
+            const year = date.getFullYear()
+            const month = String(date.getMonth() + 1).padStart(2, '0')
+            const day = String(date.getDate()).padStart(2, '0')
+            return `${year}-${month}-${day}`
+          } catch {
+            return ""
+          }
+        }
+
         setFormData({
           firstName: employee.firstName,
           lastName: employee.lastName,
@@ -99,7 +122,7 @@ export function EmployeeForm({ employee, isOpen, onClose, onSuccess }: EmployeeF
           phone: employee.phone || "",
           role: employee.role,
           hourlyRate: employee.hourlyRate?.toString() || "",
-          hiredAt: employee.hiredAt ? new Date(employee.hiredAt).toISOString().split('T')[0] : "",
+          hiredAt: formatDate(employee.hiredAt),
           isActive: employee.isActive,
         })
       } else {
@@ -115,7 +138,55 @@ export function EmployeeForm({ employee, isOpen, onClose, onSuccess }: EmployeeF
         })
       }
     }
-  }, [employee, isOpen])
+  }, [employee, isOpen, mounted])
+
+  const fetchRoles = async () => {
+    // Only fetch on client side
+    if (typeof window === 'undefined') {
+      return
+    }
+
+    try {
+      setLoadingRoles(true)
+      // First, get the current tenant ID
+      const tenantResponse = await fetch('/api/tenant/current')
+      if (!tenantResponse.ok) {
+        throw new Error('Could not get tenant information')
+      }
+      
+      const tenantData = await tenantResponse.json()
+      const response = await fetch(`/api/tenant/roles?tenantId=${tenantData.id}`)
+      
+      if (response.ok) {
+        const data = await response.json()
+        setRoles(data.roles || data)
+      } else {
+        // If roles API fails, use fallback roles
+        const fallbackRoles = [
+          { id: 'Administrator', name: 'Administrator', description: 'Full system access' },
+          { id: 'Store Manager', name: 'Store Manager', description: 'Store management and operations' },
+          { id: 'Assistant Manager', name: 'Assistant Manager', description: 'Assistant management role' },
+          { id: 'Inventory Manager', name: 'Inventory Manager', description: 'Inventory and product management' },
+          { id: 'Cashier', name: 'Cashier', description: 'Point of sale operations' },
+          { id: 'Sales Associate', name: 'Sales Associate', description: 'Sales and customer service' },
+          { id: 'Customer Service', name: 'Customer Service', description: 'Customer support and service' },
+        ]
+        setRoles(fallbackRoles)
+      }
+    } catch (error) {
+      console.error('Error fetching roles:', error)
+      // Use fallback roles on error
+      const fallbackRoles = [
+        { id: 'Administrator', name: 'Administrator', description: 'Full system access' },
+        { id: 'Store Manager', name: 'Store Manager', description: 'Store management and operations' },
+        { id: 'Cashier', name: 'Cashier', description: 'Point of sale operations' },
+        { id: 'Sales Associate', name: 'Sales Associate', description: 'Sales and customer service' },
+      ]
+      setRoles(fallbackRoles)
+    } finally {
+      setLoadingRoles(false)
+    }
+  }
 
   const handleClose = () => {
     onClose()
@@ -125,8 +196,20 @@ export function EmployeeForm({ employee, isOpen, onClose, onSuccess }: EmployeeF
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
 
-    if (!formData.firstName || !formData.lastName || !formData.role) {
+    // Prevent submission during hydration
+    if (!mounted || typeof window === 'undefined') {
+      return
+    }
+
+    if (!formData.firstName || !formData.lastName || !formData.role || 
+        formData.role === '__loading__' || formData.role === '__no_roles__') {
       toast.error(t('employees.form.requiredFields'))
+      return
+    }
+
+    // Validate role is one of the available roles (only after roles are loaded)
+    if (roles.length > 0 && !loadingRoles && !roles.some(role => role.name === formData.role)) {
+      toast.error(t('employees.form.invalidRole') || 'Invalid role selected')
       return
     }
 
@@ -159,6 +242,16 @@ export function EmployeeForm({ employee, isOpen, onClose, onSuccess }: EmployeeF
     } finally {
       setSubmitting(false)
     }
+  }
+
+  // Prevent hydration mismatch by not rendering until mounted
+  if (!mounted) {
+    return null
+  }
+
+  // Additional check for client-side only rendering
+  if (typeof window === 'undefined') {
+    return null
   }
 
   return (
@@ -248,19 +341,37 @@ export function EmployeeForm({ employee, isOpen, onClose, onSuccess }: EmployeeF
               </Label>
               <Select
                 value={formData.role}
-                onValueChange={(value) =>
-                  setFormData({ ...formData, role: value })
-                }
+                onValueChange={(value) => {
+                  // Prevent selection of placeholder values
+                  if (value !== '__loading__' && value !== '__no_roles__') {
+                    setFormData({ ...formData, role: value })
+                  }
+                }}
               >
                 <SelectTrigger>
                   <SelectValue placeholder={t('employees.form.roleSelect')} />
                 </SelectTrigger>
                 <SelectContent>
-                  {EMPLOYEE_ROLES.map((role) => (
-                    <SelectItem key={role} value={role}>
-                      {getTranslatedRole(role, t)}
+                  {loadingRoles ? (
+                    <SelectItem value="__loading__" disabled>
+                      {t('employees.form.loadingRoles') || 'Loading roles...'}
                     </SelectItem>
-                  ))}
+                  ) : roles.length > 0 ? (
+                    roles.map((role) => (
+                      <SelectItem key={role.id} value={role.name}>
+                        {getTranslatedRole(role.name, t)}
+                        {role.description && (
+                          <span className="text-xs text-muted-foreground ml-2">
+                            - {role.description}
+                          </span>
+                        )}
+                      </SelectItem>
+                    ))
+                  ) : (
+                    <SelectItem value="__no_roles__" disabled>
+                      {t('employees.form.noRoles') || 'No roles available'}
+                    </SelectItem>
+                  )}
                 </SelectContent>
               </Select>
             </div>
