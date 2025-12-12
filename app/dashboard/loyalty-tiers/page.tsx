@@ -35,8 +35,16 @@ export default function LoyaltyTiersPage() {
   const [editingTier, setEditingTier] = useState<LoyaltyTier | null>(null)
   
   const INITIAL_FORM_DATA = {
-    name: "", description: "", minPoints: "", minSpent: "", minVisits: "",
-    pointsMultiplier: "1.0", discountPercent: "0", color: "#000000", sortOrder: "0", isActive: true,
+    name: "",
+    description: "",
+    minPoints: "",
+    minSpent: "",
+    minVisits: "",
+    pointsMultiplier: "1.0",
+    discountPercent: "0",
+    color: "#000000",
+    sortOrder: "0",
+    isActive: true,
   }
   
   const [formData, setFormData] = useState(INITIAL_FORM_DATA)
