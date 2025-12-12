@@ -168,7 +168,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     
     // Fetch updated promotion with relationships
     const finalPromotion = await tenantDb.promotion.findUnique({
-      where: { id: id },
+      where: { id },
       include: {
         products: {
           include: {
