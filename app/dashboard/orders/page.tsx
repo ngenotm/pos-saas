@@ -321,6 +321,11 @@ export default function OrdersPage() {
               <h2 className="text-3xl font-bold tracking-tight">Orders</h2>
               <p className="text-muted-foreground">
                 Manage your orders and payments
+                {pagination.total > 0 && (
+                  <span className="ml-2">
+                    ({pagination.total} total orders)
+                  </span>
+                )}
               </p>
             </div>
             <Button 
@@ -555,6 +560,29 @@ export default function OrdersPage() {
                   <IconChevronLeft className="h-4 w-4 mr-1" />
                   Previous
                 </Button>
+                <div className="flex items-center gap-1">
+                  {Array.from({ length: pagination.totalPages }, (_, i) => i + 1)
+                    .filter(
+                      (page) =>
+                        page === 1 ||
+                        page === pagination.totalPages ||
+                        Math.abs(page - pagination.page) <= 1
+                    )
+                    .map((page, index, array) => (
+                      <div key={page} className="flex items-center">
+                        {index > 0 && array[index - 1] !== page - 1 && (
+                          <span className="px-2">...</span>
+                        )}
+                        <Button
+                          variant={page === pagination.page ? "default" : "outline"}
+                          size="sm"
+                          onClick={() => fetchOrders(page)}
+                        >
+                          {page}
+                        </Button>
+                      </div>
+                    ))}
+                </div>
                 <Button
                   variant="outline"
                   size="sm"
