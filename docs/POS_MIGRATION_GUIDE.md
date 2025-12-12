@@ -25,16 +25,23 @@ npx prisma migrate deploy --schema=./prisma/schema-tenant.prisma
 
 Some existing data may need to be updated to work with new fields:
 
+**Note:** The SQL examples below use PostgreSQL syntax (double quotes for column names). If using a different database, adjust the syntax accordingly.
+
 #### 2.1 Set Default OrderType for Existing Orders
 
 ```sql
+-- PostgreSQL syntax
 -- Set all existing orders to WALK_IN type
 UPDATE orders SET "orderType" = 'WALK_IN' WHERE "orderType" IS NULL;
+
+-- MySQL syntax (alternative)
+-- UPDATE orders SET orderType = 'WALK_IN' WHERE orderType IS NULL;
 ```
 
 #### 2.2 Set Default UnitType for Existing OrderItems
 
 ```sql
+-- PostgreSQL syntax
 -- Set default unit type to 'piece' for existing order items
 UPDATE order_items SET "unitType" = 'piece' WHERE "unitType" IS NULL;
 ```
@@ -42,6 +49,7 @@ UPDATE order_items SET "unitType" = 'piece' WHERE "unitType" IS NULL;
 #### 2.3 Migrate Customer Data
 
 ```sql
+-- PostgreSQL syntax
 -- Set default customer type
 UPDATE customers SET "customerType" = 'RETAIL' WHERE "customerType" IS NULL;
 

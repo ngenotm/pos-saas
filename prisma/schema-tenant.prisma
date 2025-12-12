@@ -444,6 +444,7 @@ model Customer {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  loyaltyTier         LoyaltyTier? @relation(fields: [loyaltyTierId], references: [id], onDelete: SetNull)
   orders              Order[]
   promotionUsages     PromotionUsage[] // Track promotion usage per customer
   invoices            Invoice[] // Customer invoices
@@ -2903,6 +2904,9 @@ model LoyaltyTier {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
   
+  // Relations
+  customers       Customer[] // Customers in this tier
+  
   @@index([minPoints])
   @@index([isActive])
   @@map("loyalty_tiers")
@@ -3128,8 +3132,8 @@ model InventoryBatch {
   // Cost
   costPerUnit     Decimal?  @db.Decimal(10, 2)
   
-  // Supplier
-  supplierId      String?
+  // Supplier (optional - for future supplier management feature)
+  supplierReference String? // Supplier name or reference (not a foreign key)
   
   notes           String?
   createdAt       DateTime  @default(now())
