@@ -8,7 +8,7 @@ import { Prisma } from "@prisma/client-tenant"
 // GET - List payments for a bill
 export async function GET(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -27,7 +27,7 @@ export async function GET(
 
     // Check if bill exists
     const bill = await tenantDb.bill.findUnique({
-      where: { id: params.id }
+      where: { id: (await params).id }
     })
 
     if (!bill) {
@@ -36,7 +36,7 @@ export async function GET(
 
     // Get payments for this bill
     const payments = await tenantDb.billPayment.findMany({
-      where: { billId: params.id },
+      where: { billId: (await params).id },
       include: {
         paymentMethodRef: {
           select: {
@@ -62,7 +62,7 @@ export async function GET(
 // POST - Record a new payment for a bill
 export async function POST(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -91,7 +91,7 @@ export async function POST(
 
     // Check if bill exists
     const bill = await tenantDb.bill.findUnique({
-      where: { id: params.id }
+      where: { id: (await params).id }
     })
 
     if (!bill) {
@@ -158,7 +158,7 @@ export async function POST(
     const [payment, updatedBill] = await tenantDb.$transaction([
       tenantDb.billPayment.create({
         data: {
-          billId: params.id,
+          billId: (await params).id,
           amount: amount,
           paymentMethodId: body.paymentMethodId || null,
           paymentDate: body.paymentDate ? new Date(body.paymentDate) : new Date(),
@@ -178,7 +178,7 @@ export async function POST(
         }
       }),
       tenantDb.bill.update({
-        where: { id: params.id },
+        where: { id: (await params).id },
         data: {
           paidAmount: newPaidAmount,
           balanceDue: newBalanceDue,
@@ -202,7 +202,7 @@ export async function POST(
       console.log('📝 Attempting to create journal entry for bill payment...')
       console.log('Payment method ID:', body.paymentMethodId)
       console.log('Tenant ID:', tenantId)
-      console.log('Bill ID:', params.id)
+      console.log('Bill ID:', (await params).id)
       console.log('Amount:', amount)
       
       try {
@@ -224,7 +224,7 @@ export async function POST(
           const journalResult = await createBillPaymentEntry(
             tenantDb,
             tenantId,
-            params.id,
+            (await params).id,
             body.paymentMethodId,
             new Prisma.Decimal(amount),
             employee.id

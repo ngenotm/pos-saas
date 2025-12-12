@@ -6,7 +6,7 @@ import { getTenantClient } from "@/lib/tenant-context"
 // GET - Get specific bill
 export async function GET(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -24,7 +24,7 @@ export async function GET(
     const tenantDb = await getTenantClient(session.user.id, tenantId)
 
     const bill = await tenantDb.bill.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
       include: {
         supplier: {
           select: {
@@ -107,7 +107,7 @@ export async function GET(
 // PATCH - Update bill
 export async function PATCH(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -126,7 +126,7 @@ export async function PATCH(
 
     // Check if bill exists
     const existingBill = await tenantDb.bill.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
       include: { items: true }
     })
 
@@ -179,7 +179,7 @@ export async function PATCH(
     if (body.items && Array.isArray(body.items)) {
       // Delete existing items
       await tenantDb.billItem.deleteMany({
-        where: { billId: params.id }
+        where: { billId: (await params).id }
       })
 
       // Create new items
@@ -207,7 +207,7 @@ export async function PATCH(
 
     // Update the bill
     const updatedBill = await tenantDb.bill.update({
-      where: { id: params.id },
+      where: { id: (await params).id },
       data: updateData,
       include: {
         supplier: {
@@ -260,7 +260,7 @@ export async function PATCH(
 // DELETE - Delete bill
 export async function DELETE(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -279,7 +279,7 @@ export async function DELETE(
 
     // Check if bill exists
     const existingBill = await tenantDb.bill.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
       include: {
         payments: true
       }
@@ -307,7 +307,7 @@ export async function DELETE(
 
     // Delete the bill (cascades to items and taxes)
     await tenantDb.bill.delete({
-      where: { id: params.id }
+      where: { id: (await params).id }
     })
 
     return NextResponse.json(

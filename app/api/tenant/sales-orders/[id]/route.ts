@@ -7,7 +7,7 @@ import { createSalesOrderEntry } from "@/lib/journal-entry-helpers"
 // GET - Get specific sales order
 export async function GET(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -25,7 +25,7 @@ export async function GET(
     const tenantDb = await getTenantClient(session.user.id, tenantId)
 
     const salesOrder = await tenantDb.salesOrder.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
       include: {
         customer: {
           select: {
@@ -116,7 +116,7 @@ export async function GET(
 // PATCH - Update sales order
 export async function PATCH(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -135,7 +135,7 @@ export async function PATCH(
 
     // Check if sales order exists
     const existingSO = await tenantDb.salesOrder.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
       include: { items: true }
     })
 
@@ -183,7 +183,7 @@ export async function PATCH(
     if (body.items) {
       // Delete existing items
       await tenantDb.salesOrderItem.deleteMany({
-        where: { salesOrderId: params.id }
+        where: { salesOrderId: (await params).id }
       })
 
       // Create new items
@@ -213,7 +213,7 @@ export async function PATCH(
 
     // Update the sales order
     const updatedSO = await tenantDb.salesOrder.update({
-      where: { id: params.id },
+      where: { id: (await params).id },
       data: updateData,
       include: {
         customer: {
@@ -259,7 +259,7 @@ export async function PATCH(
           const journalResult = await createSalesOrderEntry(
             tenantDb,
             tenantId,
-            params.id,
+            (await params).id,
             employee.id
           )
 
@@ -306,7 +306,7 @@ export async function PATCH(
 // DELETE - Delete sales order
 export async function DELETE(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -325,7 +325,7 @@ export async function DELETE(
 
     // Check if sales order exists
     const salesOrder = await tenantDb.salesOrder.findUnique({
-      where: { id: params.id }
+      where: { id: (await params).id }
     })
 
     if (!salesOrder) {
@@ -342,7 +342,7 @@ export async function DELETE(
 
     // Delete the sales order (will cascade delete items and taxes)
     await tenantDb.salesOrder.delete({
-      where: { id: params.id }
+      where: { id: (await params).id }
     })
 
     return NextResponse.json({ message: "Sales order deleted successfully" })

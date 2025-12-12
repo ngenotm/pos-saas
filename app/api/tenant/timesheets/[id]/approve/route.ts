@@ -6,7 +6,7 @@ import { getTenantClient } from "@/lib/tenant-context"
 // PATCH /api/tenant/timesheets/[id]/approve - Approve a timesheet entry
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -24,7 +24,7 @@ export async function PATCH(
 
     // Check if timesheet exists
     const timesheet = await (prisma as any).timesheet.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
     })
 
     if (!timesheet) {
@@ -40,7 +40,7 @@ export async function PATCH(
 
     // Approve timesheet
     const updatedTimesheet = await (prisma as any).timesheet.update({
-      where: { id: params.id },
+      where: { id: (await params).id },
       data: {
         status: 'APPROVED',
         approvedBy: session.user.id,

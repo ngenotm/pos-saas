@@ -8,7 +8,7 @@ import { updateAccountBalances } from '@/lib/update-account-balances'
 // POST /api/tenant/journal-entries/[id]/post - Post a journal entry
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -37,7 +37,7 @@ export async function POST(
 
     // Get existing entry
     const existingEntry = await tenantPrisma.journalEntry.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
       include: {
         lineItems: true,
       },
@@ -55,7 +55,7 @@ export async function POST(
 
     // Update status to POSTED
     const postedEntry = await tenantPrisma.journalEntry.update({
-      where: { id: params.id },
+      where: { id: (await params).id },
       data: {
         status: 'POSTED',
         approvedById: employee.id,
@@ -94,7 +94,7 @@ export async function POST(
     })
 
     // Update account balances
-    await updateAccountBalances(tenantPrisma, params.id, 'post')
+    await updateAccountBalances(tenantPrisma, (await params).id, 'post')
 
     return NextResponse.json({
       success: true,

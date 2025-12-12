@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/app/api/auth/[...nextauth]/route"
 import { getTenantClient } from "@/lib/tenant-context"
-import { Prisma } from "@prisma/client"
+import { Prisma } from "@prisma/client-tenant"
 import mainPrisma from "@/lib/prisma-main"
 import { canAddProduct } from "@/lib/plan-limits"
 

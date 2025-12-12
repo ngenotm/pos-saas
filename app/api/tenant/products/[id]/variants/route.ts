@@ -6,7 +6,7 @@ import { getTenantClient } from "@/lib/tenant-context"
 // GET - Get all variants for a product
 export async function GET(
   req: Request,
-  { params }: { params: Promise<{ productId: string }> }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -28,7 +28,7 @@ export async function GET(
       )
     }
 
-    const { productId } = await params
+    const { id: productId } = await params
     const tenantDb = await getTenantClient(session.user.id, tenantId)
 
     const variants = await tenantDb.productVariant.findMany({
@@ -56,7 +56,7 @@ export async function GET(
 // POST - Create a new variant for a product
 export async function POST(
   req: Request,
-  { params }: { params: Promise<{ productId: string }> }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -92,7 +92,7 @@ export async function POST(
       )
     }
 
-    const { productId } = await params
+    const { id: productId } = await params
     const tenantDb = await getTenantClient(session.user.id, tenantId)
 
     // Check if product exists

@@ -6,7 +6,7 @@ import { mainPrisma } from '@/lib/prisma-main'
 // DELETE /api/tenant/tokens/[id] - Revoke/delete an API token
 export async function DELETE(
   req: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -20,7 +20,7 @@ export async function DELETE(
       return NextResponse.json({ error: 'No tenant associated with user' }, { status: 400 })
     }
 
-    const tokenId = params.id
+    const tokenId = (await params).id
 
     // Find the token to ensure it belongs to the tenant
     const token = await mainPrisma.apiToken.findUnique({

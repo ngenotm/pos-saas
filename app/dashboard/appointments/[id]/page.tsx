@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useReducer, useState } from "react"
+import { use, useEffect, useReducer, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -301,11 +301,12 @@ function useAppointmentOperations(
 export default function AppointmentDetailPage({
   params,
 }: {
-  params: { id: string }
+  params: Promise<{ id: string }>
 }) {
+  const unwrappedParams = use(params)
   const [state, dispatch] = useReducer(appointmentReducer, initialState)
   const { fetchAppointment, handleMarkAsDone, handleStatusChange } = useAppointmentOperations(
-    params.id,
+    unwrappedParams.id,
     dispatch
   )
   
@@ -324,7 +325,7 @@ export default function AppointmentDetailPage({
 
   useEffect(() => {
     fetchAppointment()
-  }, [params.id])
+  }, [unwrappedParams.id])
 
   const { appointment, loading, markingDone, createdInvoiceId, existingInvoiceId, updatingStatus } =
     state
@@ -613,7 +614,7 @@ export default function AppointmentDetailPage({
              appointment.status !== "NO_SHOW" && (
               <PermissionGuard moduleId="appointments" action="update">
                 <Button asChild variant="outline">
-                  <Link href={`/dashboard/appointments/${params.id}/edit`}>
+                  <Link href={`/dashboard/appointments/${unwrappedParams.id}/edit`}>
                     <IconEdit className="mr-2 h-4 w-4" />
                     Edit
                   </Link>

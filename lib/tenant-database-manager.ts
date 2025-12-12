@@ -1,4 +1,4 @@
-import { PrismaClient } from '@prisma/client'
+import { PrismaClient } from '.prisma/client-main'
 import { PrismaClient as TenantPrismaClient } from '@prisma/client-tenant'
 import { PrismaPg } from '@prisma/adapter-pg'
 import { Pool } from 'pg'

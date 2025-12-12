@@ -5,7 +5,7 @@ import { mainPrisma } from "@/lib/prisma-main"
 
 export async function GET(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -26,7 +26,7 @@ export async function GET(
       )
     }
 
-    const { id } = params
+    const { id } = await params
 
     // Get payment with all related data
     const payment = await mainPrisma.payment.findUnique({

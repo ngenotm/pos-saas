@@ -7,7 +7,7 @@ import { calculateStockFromTransactions } from "@/lib/inventory-helpers"
 // GET - Diagnose product stock issues
 export async function GET(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -26,7 +26,7 @@ export async function GET(
 
     // Get product details
     const product = await tenantDb.product.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
       include: {
         variantCombinations: {
           select: {
@@ -45,7 +45,7 @@ export async function GET(
     // Get inventory transactions for product (no variant)
     const transactions = await tenantDb.inventoryTransaction.findMany({
       where: {
-        productId: params.id,
+        productId: (await params).id,
         variantCombinationId: null
       },
       orderBy: {
@@ -76,12 +76,12 @@ export async function GET(
     })
 
     // Calculate stock from transactions
-    const calculatedStock = await calculateStockFromTransactions(tenantDb, params.id, null)
+    const calculatedStock = await calculateStockFromTransactions(tenantDb, (await params).id, null)
 
     // Check purchase orders
     const poItems = await tenantDb.purchaseOrderItem.findMany({
       where: {
-        productId: params.id,
+        productId: (await params).id,
         variantCombinationId: null,
         receivedQty: { gt: 0 }
       },
@@ -99,7 +99,7 @@ export async function GET(
     // Check sales orders
     const soItems = await tenantDb.salesOrderItem.findMany({
       where: {
-        productId: params.id,
+        productId: (await params).id,
         variantCombinationId: null,
         deliveredQty: { gt: 0 }
       },

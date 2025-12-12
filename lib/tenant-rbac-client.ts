@@ -40,7 +40,7 @@ export class TenantRbacClient {
     } catch (error) {
       console.error('Failed to create tenant client with RBAC models:', error)
       // Fallback to regular client if tenant client fails
-      const { PrismaClient } = await import('@prisma/client')
+      const { PrismaClient } = await import('@prisma/client-tenant')
       
       const pool = new Pool({
         connectionString: databaseUrl,

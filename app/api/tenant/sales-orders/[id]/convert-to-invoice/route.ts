@@ -6,7 +6,7 @@ import { getTenantClient } from "@/lib/tenant-context"
 // POST - Convert sales order to invoice
 export async function POST(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -25,7 +25,7 @@ export async function POST(
 
     // Get sales order with all details
     const salesOrder = await tenantDb.salesOrder.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
       include: {
         customer: true,
         store: true,
@@ -269,7 +269,7 @@ export async function POST(
 
     // Link invoice to sales order (don't change SO status)
     await tenantDb.salesOrder.update({
-      where: { id: params.id },
+      where: { id: (await params).id },
       data: {
         invoiceId: invoice.id,
         notes: `${salesOrder.notes || ''}\n[${new Date().toISOString()}] Invoice ${invoiceNumber} created from this order`.trim()

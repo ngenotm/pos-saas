@@ -10,7 +10,7 @@ import {
 // GET /api/tenant/journal-entries/[id] - Get journal entry by ID
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -26,7 +26,7 @@ export async function GET(
     const tenantPrisma = await getTenantClient(session.user.id, tenantId)
 
     const entry = await tenantPrisma.journalEntry.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
       include: {
         createdBy: {
           select: {
@@ -87,7 +87,7 @@ export async function GET(
 // PATCH /api/tenant/journal-entries/[id] - Update draft journal entry
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -104,7 +104,7 @@ export async function PATCH(
 
     // Get existing entry
     const existingEntry = await tenantPrisma.journalEntry.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
     })
 
     if (!existingEntry) {
@@ -136,12 +136,12 @@ export async function PATCH(
 
     // Delete existing lines and create new ones
     await tenantPrisma.journalEntryLine.deleteMany({
-      where: { journalEntryId: params.id },
+      where: { journalEntryId: (await params).id },
     })
 
     // Update entry
     const updatedEntry = await tenantPrisma.journalEntry.update({
-      where: { id: params.id },
+      where: { id: (await params).id },
       data: {
         date: entryData.date,
         description,
@@ -207,7 +207,7 @@ export async function PATCH(
 // DELETE /api/tenant/journal-entries/[id] - Delete draft journal entry
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -224,7 +224,7 @@ export async function DELETE(
 
     // Get existing entry
     const existingEntry = await tenantPrisma.journalEntry.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
     })
 
     if (!existingEntry) {
@@ -239,7 +239,7 @@ export async function DELETE(
 
     // Delete entry (lines will be cascade deleted)
     await tenantPrisma.journalEntry.delete({
-      where: { id: params.id },
+      where: { id: (await params).id },
     })
 
     return NextResponse.json({

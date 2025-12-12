@@ -5,7 +5,7 @@ import { getTenantClient } from '@/lib/tenant-context'
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -29,7 +29,7 @@ export async function GET(
     const tenantDb = await getTenantClient(session.user.id, tenantId)
 
     const employee = await tenantDb.employee.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
       include: {
         roleRef: {
           select: {
@@ -80,7 +80,7 @@ export async function GET(
 
 export async function PUT(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -108,7 +108,7 @@ export async function PUT(
 
     // Check if employee exists
     const existingEmployee = await tenantDb.employee.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
     })
 
     if (!existingEmployee) {
@@ -134,7 +134,7 @@ export async function PUT(
 
     // Update employee
     const employee = await tenantDb.employee.update({
-      where: { id: params.id },
+      where: { id: (await params).id },
       data: {
         firstName: firstName || existingEmployee.firstName,
         lastName: lastName || existingEmployee.lastName,
@@ -160,7 +160,7 @@ export async function PUT(
 
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -185,7 +185,7 @@ export async function DELETE(
 
     // Check if employee exists
     const existingEmployee = await tenantDb.employee.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
     })
 
     if (!existingEmployee) {
@@ -197,7 +197,7 @@ export async function DELETE(
 
     // Delete employee
     await tenantDb.employee.delete({
-      where: { id: params.id },
+      where: { id: (await params).id },
     })
 
     return NextResponse.json({ message: 'Employee deleted successfully' })

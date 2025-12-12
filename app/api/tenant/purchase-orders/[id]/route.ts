@@ -6,7 +6,7 @@ import { getTenantClient } from "@/lib/tenant-context"
 // GET - Get specific purchase order
 export async function GET(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -24,7 +24,7 @@ export async function GET(
     const tenantDb = await getTenantClient(session.user.id, tenantId)
 
     const purchaseOrder = await tenantDb.purchaseOrder.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
       include: {
         supplier: {
           select: {
@@ -89,7 +89,7 @@ export async function GET(
 // PATCH - Update purchase order
 export async function PATCH(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -108,7 +108,7 @@ export async function PATCH(
 
     // Check if purchase order exists
     const existingPO = await tenantDb.purchaseOrder.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
       include: { items: true }
     })
 
@@ -156,7 +156,7 @@ export async function PATCH(
     if (body.items) {
       // Delete existing items
       await tenantDb.purchaseOrderItem.deleteMany({
-        where: { purchaseOrderId: params.id }
+        where: { purchaseOrderId: (await params).id }
       })
 
       // Create new items
@@ -186,7 +186,7 @@ export async function PATCH(
 
     // Update the purchase order
     const updatedPO = await tenantDb.purchaseOrder.update({
-      where: { id: params.id },
+      where: { id: (await params).id },
       data: updateData,
       include: {
         supplier: {
@@ -232,7 +232,7 @@ export async function PATCH(
 // DELETE - Delete purchase order
 export async function DELETE(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -251,7 +251,7 @@ export async function DELETE(
 
     // Check if purchase order exists
     const existingPO = await tenantDb.purchaseOrder.findUnique({
-      where: { id: params.id }
+      where: { id: (await params).id }
     })
 
     if (!existingPO) {
@@ -268,7 +268,7 @@ export async function DELETE(
 
     // Delete the purchase order (cascades to items and taxes)
     await tenantDb.purchaseOrder.delete({
-      where: { id: params.id }
+      where: { id: (await params).id }
     })
 
     return NextResponse.json(
