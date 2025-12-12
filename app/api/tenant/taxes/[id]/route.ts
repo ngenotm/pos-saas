@@ -21,7 +21,7 @@ const updateTaxSchema = z.object({
 // GET - Get specific tax
 export async function GET(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -39,7 +39,7 @@ export async function GET(
     const tenantDb = await getTenantClient(session.user.id, tenantId)
 
     const tax = await tenantDb.tax.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
       include: {
         store: {
           select: { id: true, name: true }
@@ -65,7 +65,7 @@ export async function GET(
 // PUT - Update tax
 export async function PUT(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -84,7 +84,7 @@ export async function PUT(
 
     // Check if tax exists
     const existingTax = await tenantDb.tax.findUnique({
-      where: { id: params.id }
+      where: { id: (await params).id }
     })
 
     if (!existingTax) {
@@ -100,7 +100,7 @@ export async function PUT(
         where: {
           name: validatedData.name,
           storeId: existingTax.storeId,
-          id: { not: params.id }
+          id: { not: (await params).id }
         }
       })
 
@@ -114,7 +114,7 @@ export async function PUT(
 
     // Update the tax
     const updatedTax = await tenantDb.tax.update({
-      where: { id: params.id },
+      where: { id: (await params).id },
       data: {
         name: validatedData.name,
         amount: validatedData.amount,
@@ -145,7 +145,7 @@ export async function PUT(
 // DELETE - Delete tax
 export async function DELETE(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -164,7 +164,7 @@ export async function DELETE(
 
     // Check if tax exists
     const existingTax = await tenantDb.tax.findUnique({
-      where: { id: params.id }
+      where: { id: (await params).id }
     })
 
     if (!existingTax) {
@@ -173,7 +173,7 @@ export async function DELETE(
 
     // Check if tax is being used in any product-tax relationships
     const productTaxCount = await tenantDb.productTax.count({
-      where: { taxId: params.id }
+      where: { taxId: (await params).id }
     })
 
     if (productTaxCount > 0) {
@@ -187,7 +187,7 @@ export async function DELETE(
 
     // Delete the tax
     await tenantDb.tax.delete({
-      where: { id: params.id }
+      where: { id: (await params).id }
     })
 
     return NextResponse.json({ message: "Tax deleted successfully" })

@@ -8,7 +8,7 @@ import { updateStockWithTransaction } from "@/lib/inventory-helpers"
 // POST - Mark items as received
 export async function POST(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -32,7 +32,7 @@ export async function POST(
 
     // Check if purchase order exists
     const purchaseOrder = await tenantDb.purchaseOrder.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
       include: {
         items: true
       }
@@ -110,7 +110,7 @@ export async function POST(
 
     // Get updated items to check overall status
     const updatedItems = await tenantDb.purchaseOrderItem.findMany({
-      where: { purchaseOrderId: params.id }
+      where: { purchaseOrderId: (await params).id }
     })
 
     // Determine new PO status
@@ -144,7 +144,7 @@ export async function POST(
     }
 
     const updatedPO = await tenantDb.purchaseOrder.update({
-      where: { id: params.id },
+      where: { id: (await params).id },
       data: updateData,
       include: {
         supplier: {
@@ -189,7 +189,7 @@ export async function POST(
           const journalResult = await createGoodsReceiptEntry(
             tenantDb,
             tenantId,
-            params.id,
+            (await params).id,
             employee.id
           )
 
@@ -230,7 +230,7 @@ export async function POST(
     console.error("Error details:", {
       message: error instanceof Error ? error.message : 'Unknown error',
       stack: error instanceof Error ? error.stack : undefined,
-      poId: params.id
+      poId: (await params).id
     })
     return NextResponse.json(
       { 

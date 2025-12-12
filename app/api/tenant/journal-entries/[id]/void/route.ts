@@ -8,7 +8,7 @@ import { updateAccountBalances } from '@/lib/update-account-balances'
 // POST /api/tenant/journal-entries/[id]/void - Void a journal entry
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -25,7 +25,7 @@ export async function POST(
 
     // Get existing entry
     const existingEntry = await tenantPrisma.journalEntry.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
       include: {
         lineItems: true,
       },
@@ -42,11 +42,11 @@ export async function POST(
     validateCanVoidEntry(existingEntry.status)
 
     // Reverse account balances first
-    await updateAccountBalances(tenantPrisma, params.id, 'void')
+    await updateAccountBalances(tenantPrisma, (await params).id, 'void')
 
     // Update status to VOID
     const voidedEntry = await tenantPrisma.journalEntry.update({
-      where: { id: params.id },
+      where: { id: (await params).id },
       data: {
         status: 'VOID',
       },

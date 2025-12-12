@@ -6,7 +6,7 @@ import { getTenantClient } from "@/lib/tenant-context"
 // GET - Get single POS device
 export async function GET(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -31,7 +31,7 @@ export async function GET(
     const tenantDb = await getTenantClient(session.user.id, tenantId)
 
     const device = await tenantDb.posDevice.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
       include: {
         store: {
           select: {
@@ -62,7 +62,7 @@ export async function GET(
 // PATCH - Update POS device
 export async function PATCH(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -89,7 +89,7 @@ export async function PATCH(
 
     // Check if device exists
     const existingDevice = await tenantDb.posDevice.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
     })
 
     if (!existingDevice) {
@@ -115,7 +115,7 @@ export async function PATCH(
 
     // Update device
     const device = await tenantDb.posDevice.update({
-      where: { id: params.id },
+      where: { id: (await params).id },
       data: {
         deviceName: body.deviceName,
         deviceCode: body.deviceCode,
@@ -156,7 +156,7 @@ export async function PATCH(
 // DELETE - Delete POS device
 export async function DELETE(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -182,7 +182,7 @@ export async function DELETE(
 
     // Check if device exists
     const existingDevice = await tenantDb.posDevice.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
     })
 
     if (!existingDevice) {
@@ -194,7 +194,7 @@ export async function DELETE(
 
     // Delete device
     await tenantDb.posDevice.delete({
-      where: { id: params.id },
+      where: { id: (await params).id },
     })
 
     return NextResponse.json({ success: true })

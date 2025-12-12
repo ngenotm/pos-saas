@@ -6,7 +6,7 @@ import { getTenantClient } from "@/lib/tenant-context"
 // PUT - Clock out (update attendance record)
 export async function PUT(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -14,7 +14,7 @@ export async function PUT(
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
-    const attendanceId = params.id
+    const attendanceId = (await params).id
     const body = await req.json()
     const { clockOut, status, notes, approvedBy } = body
 
@@ -92,7 +92,7 @@ export async function PUT(
 // PATCH - Update attendance (for admin corrections)
 export async function PATCH(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -100,7 +100,7 @@ export async function PATCH(
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
-    const attendanceId = params.id
+    const attendanceId = (await params).id
     const body = await req.json()
     const { clockIn, clockOut, status, notes, approvedBy } = body
 
@@ -176,7 +176,7 @@ export async function PATCH(
 // DELETE - Delete attendance record
 export async function DELETE(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -192,7 +192,7 @@ export async function DELETE(
       )
     }
 
-    const attendanceId = params.id
+    const attendanceId = (await params).id
     const tenantDb = await getTenantClient(session.user.id, session.user.tenantId)
 
     // Check if attendance exists

@@ -6,7 +6,7 @@ import mainPrisma from "@/lib/prisma-main"
 // GET - Get payment details by ID
 export async function GET(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -18,7 +18,7 @@ export async function GET(
       )
     }
 
-    const paymentId = params.id
+    const paymentId = (await params).id
 
     // Get payment with tenant details
     const payment = await mainPrisma.payment.findUnique({

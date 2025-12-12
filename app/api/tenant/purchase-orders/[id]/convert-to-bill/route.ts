@@ -6,7 +6,7 @@ import { getTenantClient } from "@/lib/tenant-context"
 // POST - Convert purchase order to bill
 export async function POST(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -25,7 +25,7 @@ export async function POST(
 
     // Get purchase order with all details
     const purchaseOrder = await tenantDb.purchaseOrder.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
       include: {
         items: {
           include: {
@@ -203,7 +203,7 @@ export async function POST(
 
     // Update purchase order status to CLOSED
     await tenantDb.purchaseOrder.update({
-      where: { id: params.id },
+      where: { id: (await params).id },
       data: {
         status: 'CLOSED',
         notes: `${purchaseOrder.notes || ''}\n[${new Date().toISOString()}] Converted to Bill ${billNumber}`.trim()

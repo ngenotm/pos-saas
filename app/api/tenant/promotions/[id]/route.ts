@@ -4,8 +4,9 @@ import { authOptions } from "@/app/api/auth/[...nextauth]/route"
 import { getTenantClient } from "@/lib/tenant-context"
 
 // GET - Get single promotion
-export async function GET(req: Request, { params }: { params: { id: string } }) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
+    const { id } = await params
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -21,7 +22,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
     const tenantDb = await getTenantClient(session.user.id, tenantId)
     
     const promotion = await tenantDb.promotion.findUnique({ 
-      where: { id: params.id },
+      where: { id },
       include: {
         products: {
           include: {
@@ -55,8 +56,9 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
 }
 
 // PUT - Update promotion
-export async function PUT(req: Request, { params }: { params: { id: string } }) {
+export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
+    const { id } = await params
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -88,7 +90,7 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
     
     // Update promotion and relationships separately
     const updated = await tenantDb.promotion.update({
-      where: { id: params.id },
+      where: { id },
       data: updateData,
       include: {
         products: {
@@ -109,14 +111,14 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
     if (applicableProducts !== undefined) {
       // Delete existing product relationships
       await tenantDb.promotionProduct.deleteMany({
-        where: { promotionId: params.id }
+        where: { promotionId: id }
       })
       
       // Create new product relationships
       if (applicableProducts.length > 0) {
         await tenantDb.promotionProduct.createMany({
           data: applicableProducts.map((productId: string) => ({
-            promotionId: params.id,
+            promotionId: id,
             productId
           }))
         })
@@ -127,14 +129,14 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
     if (applicableCategories !== undefined) {
       // Delete existing category relationships
       await tenantDb.promotionCategory.deleteMany({
-        where: { promotionId: params.id }
+        where: { promotionId: id }
       })
       
       // Create new category relationships
       if (applicableCategories.length > 0) {
         await tenantDb.promotionCategory.createMany({
           data: applicableCategories.map((categoryId: string) => ({
-            promotionId: params.id,
+            promotionId: id,
             categoryId
           }))
         })
@@ -145,14 +147,14 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
     if (conditions !== undefined) {
       // Delete existing conditions
       await tenantDb.promotionCondition.deleteMany({
-        where: { promotionId: params.id }
+        where: { promotionId: id }
       })
       
       // Create new conditions
       if (conditions.length > 0) {
         await tenantDb.promotionCondition.createMany({
           data: conditions.map((condition: any) => ({
-            promotionId: params.id,
+            promotionId: id,
             productXId: condition.productXId || null,
             operator: condition.operator || "greater_than_or_eql",
             quantityX: condition.quantityX || 1,
@@ -166,7 +168,7 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
     
     // Fetch updated promotion with relationships
     const finalPromotion = await tenantDb.promotion.findUnique({
-      where: { id: params.id },
+      where: { id },
       include: {
         products: {
           include: {
@@ -196,8 +198,9 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
 }
 
 // DELETE - Delete promotion
-export async function DELETE(req: Request, { params }: { params: { id: string } }) {
+export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
+    const { id } = await params
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -212,7 +215,7 @@ export async function DELETE(req: Request, { params }: { params: { id: string } 
     
     const tenantDb = await getTenantClient(session.user.id, tenantId)
     
-    await tenantDb.promotion.delete({ where: { id: params.id } })
+    await tenantDb.promotion.delete({ where: { id } })
     
     return NextResponse.json({ success: true })
   } catch (error: any) {

@@ -6,7 +6,7 @@ import { getTenantClient } from "@/lib/tenant-context"
 // POST - Add payment to order
 export async function POST(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -55,7 +55,7 @@ export async function POST(
 
     // Check if order exists
     const order = await tenantDb.order.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
       include: {
         payments: true,
       },
@@ -108,7 +108,7 @@ export async function POST(
     // Create payment
     const payment = await tenantDb.payment.create({
       data: {
-        orderId: params.id,
+        orderId: (await params).id,
         amount: finalAmount,
         paymentMethodId,
         paymentStatus: 'COMPLETED', // Each payment transaction is COMPLETED when made
@@ -137,7 +137,7 @@ export async function POST(
 
     // Update order payment status
     await tenantDb.order.update({
-      where: { id: params.id },
+      where: { id: (await params).id },
       data: {
         paymentStatus: newOrderPaymentStatus,
         updatedAt: new Date(),
@@ -146,7 +146,7 @@ export async function POST(
 
     // Return updated order
     const updatedOrder = await tenantDb.order.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
       include: {
         customer: true,
         items: {

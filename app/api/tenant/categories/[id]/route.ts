@@ -4,7 +4,7 @@ import { authOptions } from "@/app/api/auth/[...nextauth]/route"
 import { getTenantClient } from "@/lib/tenant-context"
 
 // GET - Get single category
-export async function GET(req: Request, { params }: { params: { id: string } }) {
+export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) {
@@ -16,7 +16,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
       return NextResponse.json({ error: "No tenant selected" }, { status: 400 })
     }
     const tenantDb = await getTenantClient(session.user.id, tenantId)
-    const category = await tenantDb.category.findUnique({ where: { id: params.id } })
+    const category = await tenantDb.category.findUnique({ where: { id: (await params).id } })
     if (!category) {
       return NextResponse.json({ error: "Category not found" }, { status: 404 })
     }
@@ -28,7 +28,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
 }
 
 // PUT - Update category
-export async function PUT(req: Request, { params }: { params: { id: string } }) {
+export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) {
@@ -41,7 +41,7 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
     }
     const tenantDb = await getTenantClient(session.user.id, tenantId)
     const updated = await tenantDb.category.update({
-      where: { id: params.id },
+      where: { id: (await params).id },
       data: categoryData,
     })
     return NextResponse.json(updated)
@@ -52,7 +52,7 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
 }
 
 // DELETE - Delete category
-export async function DELETE(req: Request, { params }: { params: { id: string } }) {
+export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const session = await getServerSession(authOptions)
     if (!session?.user?.id) {
@@ -64,7 +64,7 @@ export async function DELETE(req: Request, { params }: { params: { id: string } 
       return NextResponse.json({ error: "No tenant selected" }, { status: 400 })
     }
     const tenantDb = await getTenantClient(session.user.id, tenantId)
-    await tenantDb.category.delete({ where: { id: params.id } })
+    await tenantDb.category.delete({ where: { id: (await params).id } })
     return NextResponse.json({ success: true })
   } catch (error: any) {
     console.error("Error deleting category:", error)

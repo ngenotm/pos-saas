@@ -8,7 +8,7 @@ import { createSalesOrderDeliveryEntry } from "@/lib/journal-entry-helpers"
 // POST - Mark items as delivered and create inventory transactions
 export async function POST(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -32,7 +32,7 @@ export async function POST(
 
     // Check if sales order exists
     const salesOrder = await tenantDb.salesOrder.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
       include: {
         items: true
       }
@@ -129,7 +129,7 @@ export async function POST(
 
     // Get updated items to check overall status
     const updatedItems = await tenantDb.salesOrderItem.findMany({
-      where: { salesOrderId: params.id }
+      where: { salesOrderId: (await params).id }
     })
 
     // Determine new SO status
@@ -165,7 +165,7 @@ export async function POST(
     }
 
     const updatedSO = await tenantDb.salesOrder.update({
-      where: { id: params.id },
+      where: { id: (await params).id },
       data: updateData,
       include: {
         customer: {
@@ -216,7 +216,7 @@ export async function POST(
           const journalResult = await createSalesOrderDeliveryEntry(
             tenantDb,
             tenantId,
-            params.id,
+            (await params).id,
             employee.id
           )
 

@@ -6,7 +6,7 @@ import { getTenantClient } from "@/lib/tenant-context"
 // GET - Get store by ID
 export async function GET(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -31,7 +31,7 @@ export async function GET(
     const tenantDb = await getTenantClient(session.user.id, tenantId)
 
     const store = await tenantDb.store.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
     })
 
     if (!store) {
@@ -54,7 +54,7 @@ export async function GET(
 // PUT - Update store
 export async function PUT(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -91,7 +91,7 @@ export async function PUT(
     const tenantDb = await getTenantClient(session.user.id, tenantId)
 
     const store = await tenantDb.store.update({
-      where: { id: params.id },
+      where: { id: (await params).id },
       data: {
         name,
         address: address || null,
@@ -119,7 +119,7 @@ export async function PUT(
 // DELETE - Delete store
 export async function DELETE(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -145,7 +145,7 @@ export async function DELETE(
 
     // Check if store has orders
     const orderCount = await tenantDb.order.count({
-      where: { storeId: params.id },
+      where: { storeId: (await params).id },
     })
 
     if (orderCount > 0) {
@@ -156,7 +156,7 @@ export async function DELETE(
     }
 
     await tenantDb.store.delete({
-      where: { id: params.id },
+      where: { id: (await params).id },
     })
 
     return NextResponse.json({ success: true })

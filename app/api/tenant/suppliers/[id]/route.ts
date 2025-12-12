@@ -27,7 +27,7 @@ const updateSupplierSchema = z.object({
 // GET - Get specific supplier
 export async function GET(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -45,7 +45,7 @@ export async function GET(
     const tenantDb = await getTenantClient(session.user.id, tenantId)
 
     const supplier = await tenantDb.supplier.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
       include: {
         bills: {
           select: {
@@ -81,16 +81,16 @@ export async function GET(
 
     // Calculate statistics
     const totalBills = await tenantDb.bill.count({
-      where: { supplierId: params.id }
+      where: { supplierId: (await params).id }
     })
 
     const totalPurchaseOrders = await tenantDb.purchaseOrder.count({
-      where: { supplierId: params.id }
+      where: { supplierId: (await params).id }
     })
 
     const totalOutstanding = await tenantDb.bill.aggregate({
       where: {
-        supplierId: params.id,
+        supplierId: (await params).id,
         status: { in: ['DRAFT', 'RECEIVED', 'PARTIALLY_PAID', 'OVERDUE'] }
       },
       _sum: { balanceDue: true }
@@ -119,7 +119,7 @@ export async function GET(
 // PATCH - Update supplier
 export async function PATCH(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -138,7 +138,7 @@ export async function PATCH(
 
     // Check if supplier exists
     const existingSupplier = await tenantDb.supplier.findUnique({
-      where: { id: params.id }
+      where: { id: (await params).id }
     })
 
     if (!existingSupplier) {
@@ -153,7 +153,7 @@ export async function PATCH(
       const nameConflict = await tenantDb.supplier.findFirst({
         where: {
           name: validatedData.name,
-          id: { not: params.id }
+          id: { not: (await params).id }
         }
       })
 
@@ -167,7 +167,7 @@ export async function PATCH(
 
     // Update the supplier
     const updatedSupplier = await tenantDb.supplier.update({
-      where: { id: params.id },
+      where: { id: (await params).id },
       data: validatedData,
     })
 
@@ -193,7 +193,7 @@ export async function PATCH(
 // DELETE - Delete supplier
 export async function DELETE(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -212,7 +212,7 @@ export async function DELETE(
 
     // Check if supplier exists
     const existingSupplier = await tenantDb.supplier.findUnique({
-      where: { id: params.id }
+      where: { id: (await params).id }
     })
 
     if (!existingSupplier) {
@@ -221,7 +221,7 @@ export async function DELETE(
 
     // Check if supplier has any bills
     const billCount = await tenantDb.bill.count({
-      where: { supplierId: params.id }
+      where: { supplierId: (await params).id }
     })
 
     if (billCount > 0) {
@@ -233,7 +233,7 @@ export async function DELETE(
 
     // Check if supplier has any purchase orders
     const poCount = await tenantDb.purchaseOrder.count({
-      where: { supplierId: params.id }
+      where: { supplierId: (await params).id }
     })
 
     if (poCount > 0) {
@@ -245,7 +245,7 @@ export async function DELETE(
 
     // Delete the supplier
     await tenantDb.supplier.delete({
-      where: { id: params.id }
+      where: { id: (await params).id }
     })
 
     return NextResponse.json(
