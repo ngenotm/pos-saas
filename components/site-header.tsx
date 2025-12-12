@@ -14,7 +14,7 @@ export function SiteHeader() {
           className="mx-2 data-[orientation=vertical]:h-4"
         />
         <div className="flex items-center gap-4 flex-1">
-          <h1 className="text-base font-medium">POS Dashboard</h1>
+          <h1 className="text-base font-medium">WSaas Dashboard</h1>
           <StoreSelector />
         </div>
         <div className="ml-auto flex items-center gap-2">

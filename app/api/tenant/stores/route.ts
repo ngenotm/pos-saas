@@ -32,15 +32,36 @@ export async function GET(req: Request) {
 
     const tenantDb = await getTenantClient(session.user.id, tenantId)
 
-    const where = search
-      ? {
-          OR: [
-            { name: { contains: search, mode: "insensitive" as const } },
-            { city: { contains: search, mode: "insensitive" as const } },
-            { email: { contains: search, mode: "insensitive" as const } },
-          ],
-        }
-      : {}
+    // Check if request wants to bypass employee store filtering (for admin purposes)
+    const bypassFilter = searchParams.get("bypassFilter") === "true"
+
+    // Get employee to check allowed stores (unless bypassing)
+    let employee = null
+    if (!bypassFilter) {
+      employee = await tenantDb.employee.findUnique({
+        where: { userId: session.user.id },
+        select: { allowedStoreIds: true }
+      })
+    }
+
+    // Build where clause with search and store access filter
+    let where: any = {}
+    
+    // Add search filter if provided
+    if (search) {
+      where.OR = [
+        { name: { contains: search, mode: "insensitive" as const } },
+        { city: { contains: search, mode: "insensitive" as const } },
+        { email: { contains: search, mode: "insensitive" as const } },
+      ]
+    }
+
+    // Apply store access filter (unless bypassing for admin)
+    // If allowedStoreIds is empty array or null, user can see all stores
+    // Otherwise, filter to only allowed stores
+    if (!bypassFilter && employee?.allowedStoreIds && employee.allowedStoreIds.length > 0) {
+      where.id = { in: employee.allowedStoreIds }
+    }
 
     const [stores, total] = await Promise.all([
       tenantDb.store.findMany({

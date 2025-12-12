@@ -22,6 +22,7 @@ export async function GET(request: NextRequest) {
     const searchParams = request.nextUrl.searchParams
     const page = parseInt(searchParams.get('page') || '1')
     const limit = parseInt(searchParams.get('limit') || '50')
+    const storeId = searchParams.get('storeId')
     const accountType = searchParams.get('accountType')
     const status = searchParams.get('status')
     const startDate = searchParams.get('startDate')
@@ -32,25 +33,36 @@ export async function GET(request: NextRequest) {
     // Build where clause
     const where: any = {}
 
+    // Filter by store
+    if (storeId) {
+      where.storeId = storeId
+    }
+
+    // Initialize nested objects
+    const journalEntryFilter: any = {}
+    const dateFilter: any = {}
+
     // Filter by journal entry status
     if (status && status !== 'all') {
-      where.journalEntry = {
-        status,
-      }
+      journalEntryFilter.status = status
     }
 
     // Filter by date range
+    if (startDate) {
+      dateFilter.gte = new Date(startDate)
+    }
+    if (endDate) {
+      dateFilter.lte = new Date(endDate)
+    }
+
+    // Add date filter if any date is set
     if (startDate || endDate) {
-      where.journalEntry = {
-        ...where.journalEntry,
-        date: {},
-      }
-      if (startDate) {
-        where.journalEntry.date.gte = new Date(startDate)
-      }
-      if (endDate) {
-        where.journalEntry.date.lte = new Date(endDate)
-      }
+      journalEntryFilter.date = dateFilter
+    }
+
+    // Add journal entry filter if any condition is set
+    if (Object.keys(journalEntryFilter).length > 0) {
+      where.journalEntry = journalEntryFilter
     }
 
     // Filter by account type

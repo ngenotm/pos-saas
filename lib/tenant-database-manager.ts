@@ -463,6 +463,68 @@ export class TenantDatabaseManager {
         CREATE INDEX IF NOT EXISTS "product_variant_combination_options_optionId_idx" ON product_variant_combination_options("optionId")
       `)
 
+      // Create product_store_prices table (store-specific pricing for products)
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS product_store_prices (
+          id TEXT PRIMARY KEY,
+          "productId" TEXT NOT NULL,
+          "storeId" TEXT NOT NULL,
+          price DECIMAL(10, 2) NOT NULL,
+          cost DECIMAL(10, 2),
+          "compareAtPrice" DECIMAL(10, 2),
+          "lowStockThreshold" INTEGER,
+          "isActive" BOOLEAN NOT NULL DEFAULT true,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "product_store_prices_productId_storeId_key" UNIQUE ("productId", "storeId"),
+          CONSTRAINT "product_store_prices_productId_fkey" FOREIGN KEY ("productId") REFERENCES products(id) ON DELETE CASCADE,
+          CONSTRAINT "product_store_prices_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "product_store_prices_productId_idx" ON product_store_prices("productId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "product_store_prices_storeId_idx" ON product_store_prices("storeId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "product_store_prices_isActive_idx" ON product_store_prices("isActive")
+      `)
+
+      // Create product_variant_store_prices table (store-specific pricing for product variants)
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS product_variant_store_prices (
+          id TEXT PRIMARY KEY,
+          "variantCombinationId" TEXT NOT NULL,
+          "storeId" TEXT NOT NULL,
+          price DECIMAL(10, 2) NOT NULL,
+          cost DECIMAL(10, 2),
+          stock INTEGER,
+          "lowStockThreshold" INTEGER,
+          "isActive" BOOLEAN NOT NULL DEFAULT true,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "product_variant_store_prices_variantCombinationId_storeId_key" UNIQUE ("variantCombinationId", "storeId"),
+          CONSTRAINT "product_variant_store_prices_variantCombinationId_fkey" FOREIGN KEY ("variantCombinationId") REFERENCES product_variant_combinations(id) ON DELETE CASCADE,
+          CONSTRAINT "product_variant_store_prices_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "product_variant_store_prices_variantCombinationId_idx" ON product_variant_store_prices("variantCombinationId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "product_variant_store_prices_storeId_idx" ON product_variant_store_prices("storeId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "product_variant_store_prices_isActive_idx" ON product_variant_store_prices("isActive")
+      `)
+
       // Create customers table
       await pool.query(`
         CREATE TABLE IF NOT EXISTS customers (
@@ -755,6 +817,7 @@ export class TenantDatabaseManager {
           id TEXT PRIMARY KEY,
           "productId" TEXT NOT NULL,
           "variantCombinationId" TEXT,
+          "purchaseOrderItemId" TEXT,
           "storeId" TEXT NOT NULL,
           type "InventoryTransactionType" NOT NULL,
           quantity INTEGER NOT NULL,
@@ -908,6 +971,8 @@ export class TenantDatabaseManager {
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "inventory_transactions_variantCombinationId_idx" ON inventory_transactions("variantCombinationId")
       `)
+
+      // Note: purchaseOrderItemId migration for inventory_transactions will run AFTER purchase_order_items table is created
 
       // Add roleId column to employees table if it doesn't exist
       // Note: Foreign key constraint is added after RBAC seeding
@@ -1190,49 +1255,1391 @@ export class TenantDatabaseManager {
       `)
 
       // ====================================
+      // INVOICE SYSTEM TABLES
+      // ====================================
+
+      console.log('🔄 Creating invoice system tables...')
+
+      // Create Invoice Status enum
+      await pool.query(`
+        DO $$ BEGIN
+          CREATE TYPE "InvoiceStatus" AS ENUM (
+            'DRAFT',
+            'SENT',
+            'VIEWED',
+            'PARTIALLY_PAID',
+            'PAID',
+            'OVERDUE',
+            'VOID',
+            'REFUNDED'
+          );
+        EXCEPTION
+          WHEN duplicate_object THEN null;
+        END $$;
+      `)
+
+      // Create Invoice Payment Status enum
+      await pool.query(`
+        DO $$ BEGIN
+          CREATE TYPE "InvoicePaymentStatus" AS ENUM (
+            'UNPAID',
+            'PARTIALLY_PAID',
+            'PAID',
+            'OVERDUE',
+            'REFUNDED'
+          );
+        EXCEPTION
+          WHEN duplicate_object THEN null;
+        END $$;
+      `)
+
+      // Create invoices table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS invoices (
+          id TEXT PRIMARY KEY,
+          "invoiceNumber" TEXT UNIQUE NOT NULL,
+          "orderId" TEXT UNIQUE,
+          "customerId" TEXT,
+          "storeId" TEXT NOT NULL,
+          "invoiceDate" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "dueDate" TIMESTAMP(3),
+          "billTo" TEXT,
+          "billToEmail" TEXT,
+          "billToPhone" TEXT,
+          "billToAddress" TEXT,
+          "billToCity" TEXT,
+          "billToState" TEXT,
+          "billToZipCode" TEXT,
+          "billToCountry" TEXT,
+          "billFrom" TEXT,
+          "billFromEmail" TEXT,
+          "billFromPhone" TEXT,
+          "billFromAddress" TEXT,
+          "billFromCity" TEXT,
+          "billFromState" TEXT,
+          "billFromZipCode" TEXT,
+          "billFromCountry" TEXT,
+          subtotal DECIMAL(10, 2) NOT NULL,
+          "taxAmount" DECIMAL(10, 2) NOT NULL DEFAULT 0,
+          "discountAmount" DECIMAL(10, 2) NOT NULL DEFAULT 0,
+          "shippingAmount" DECIMAL(10, 2) NOT NULL DEFAULT 0,
+          "tipAmount" DECIMAL(10, 2) NOT NULL DEFAULT 0,
+          total DECIMAL(10, 2) NOT NULL,
+          "amountPaid" DECIMAL(10, 2) NOT NULL DEFAULT 0,
+          "amountDue" DECIMAL(10, 2) NOT NULL,
+          status "InvoiceStatus" NOT NULL DEFAULT 'DRAFT',
+          "paymentStatus" "InvoicePaymentStatus" NOT NULL DEFAULT 'UNPAID',
+          notes TEXT,
+          terms TEXT,
+          footer TEXT,
+          "issuedBy" TEXT,
+          "sentAt" TIMESTAMP(3),
+          "paidAt" TIMESTAMP(3),
+          "voidedAt" TIMESTAMP(3),
+          "voidedBy" TEXT,
+          "voidReason" TEXT,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "invoices_orderId_fkey" FOREIGN KEY ("orderId") REFERENCES orders(id) ON DELETE SET NULL,
+          CONSTRAINT "invoices_customerId_fkey" FOREIGN KEY ("customerId") REFERENCES customers(id) ON DELETE SET NULL,
+          CONSTRAINT "invoices_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE RESTRICT
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "invoices_invoiceNumber_idx" ON invoices("invoiceNumber")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "invoices_orderId_idx" ON invoices("orderId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "invoices_customerId_idx" ON invoices("customerId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "invoices_storeId_idx" ON invoices("storeId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "invoices_status_idx" ON invoices(status)
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "invoices_paymentStatus_idx" ON invoices("paymentStatus")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "invoices_invoiceDate_idx" ON invoices("invoiceDate")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "invoices_dueDate_idx" ON invoices("dueDate")
+      `)
+
+      // Create invoice_items table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS invoice_items (
+          id TEXT PRIMARY KEY,
+          "invoiceId" TEXT NOT NULL,
+          "productId" TEXT,
+          "variantCombinationId" TEXT,
+          description TEXT NOT NULL,
+          sku TEXT,
+          quantity DECIMAL(10, 3) NOT NULL,
+          "unitPrice" DECIMAL(10, 2) NOT NULL,
+          "taxAmount" DECIMAL(10, 2) NOT NULL DEFAULT 0,
+          "discountAmount" DECIMAL(10, 2) NOT NULL DEFAULT 0,
+          total DECIMAL(10, 2) NOT NULL,
+          "lineNumber" INTEGER NOT NULL,
+          notes TEXT,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "invoice_items_invoiceId_fkey" FOREIGN KEY ("invoiceId") REFERENCES invoices(id) ON DELETE CASCADE,
+          CONSTRAINT "invoice_items_productId_fkey" FOREIGN KEY ("productId") REFERENCES products(id) ON DELETE SET NULL,
+          CONSTRAINT "invoice_items_variantCombinationId_fkey" FOREIGN KEY ("variantCombinationId") REFERENCES product_variant_combinations(id) ON DELETE SET NULL
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "invoice_items_invoiceId_idx" ON invoice_items("invoiceId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "invoice_items_productId_idx" ON invoice_items("productId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "invoice_items_variantCombinationId_idx" ON invoice_items("variantCombinationId")
+      `)
+
+      // Create invoice_payments table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS invoice_payments (
+          id TEXT PRIMARY KEY,
+          "invoiceId" TEXT NOT NULL,
+          amount DECIMAL(10, 2) NOT NULL,
+          "paymentMethodId" TEXT,
+          "paymentMethod" TEXT NOT NULL,
+          "paymentDate" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "transactionId" TEXT,
+          reference TEXT,
+          notes TEXT,
+          status "PaymentStatus" NOT NULL DEFAULT 'COMPLETED',
+          "createdBy" TEXT,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "invoice_payments_invoiceId_fkey" FOREIGN KEY ("invoiceId") REFERENCES invoices(id) ON DELETE CASCADE,
+          CONSTRAINT "invoice_payments_paymentMethodId_fkey" FOREIGN KEY ("paymentMethodId") REFERENCES payment_methods(id) ON DELETE SET NULL
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "invoice_payments_invoiceId_idx" ON invoice_payments("invoiceId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "invoice_payments_paymentMethodId_idx" ON invoice_payments("paymentMethodId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "invoice_payments_paymentDate_idx" ON invoice_payments("paymentDate")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "invoice_payments_status_idx" ON invoice_payments(status)
+      `)
+
+      console.log('✅ Invoice system tables created successfully')
+
+      // ====================================
+      // INVOICE ITEM TAX TABLES
+      // ====================================
+
+      console.log('🔄 Creating invoice item tax tables...')
+
+      // Create invoice_item_taxes table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS invoice_item_taxes (
+          id TEXT PRIMARY KEY,
+          "invoiceItemId" TEXT NOT NULL,
+          "taxId" TEXT NOT NULL,
+          "taxName" TEXT NOT NULL,
+          "taxRate" DECIMAL(5, 2) NOT NULL,
+          "taxType" "TaxType" NOT NULL,
+          "taxAmount" DECIMAL(10, 2) NOT NULL,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "invoice_item_taxes_invoiceItemId_fkey" FOREIGN KEY ("invoiceItemId") REFERENCES invoice_items(id) ON DELETE CASCADE,
+          CONSTRAINT "invoice_item_taxes_taxId_fkey" FOREIGN KEY ("taxId") REFERENCES taxes(id) ON DELETE CASCADE
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "invoice_item_taxes_invoiceItemId_idx" ON invoice_item_taxes("invoiceItemId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "invoice_item_taxes_taxId_idx" ON invoice_item_taxes("taxId")
+      `)
+
+      console.log('✅ Invoice item tax tables created successfully')
+
+      // ====================================
+      // SUPPLIER & PURCHASE MANAGEMENT TABLES
+      // ====================================
+
+      console.log('🔄 Creating supplier and purchase management tables...')
+
+      // Create Bill Status enum
+      await pool.query(`
+        DO $$ BEGIN
+          CREATE TYPE "BillStatus" AS ENUM (
+            'DRAFT',
+            'RECEIVED',
+            'PARTIALLY_PAID',
+            'PAID',
+            'OVERDUE',
+            'VOID',
+            'DISPUTED'
+          );
+        EXCEPTION
+          WHEN duplicate_object THEN null;
+        END $$;
+      `)
+
+      // Create Bill Payment Status enum
+      await pool.query(`
+        DO $$ BEGIN
+          CREATE TYPE "BillPaymentStatus" AS ENUM (
+            'UNPAID',
+            'PARTIALLY_PAID',
+            'PAID',
+            'OVERDUE'
+          );
+        EXCEPTION
+          WHEN duplicate_object THEN null;
+        END $$;
+      `)
+
+      // Create Purchase Order Status enum
+      await pool.query(`
+        DO $$ BEGIN
+          CREATE TYPE "PurchaseOrderStatus" AS ENUM (
+            'DRAFT',
+            'SUBMITTED',
+            'CONFIRMED',
+            'PARTIALLY_RECEIVED',
+            'RECEIVED',
+            'CANCELLED',
+            'CLOSED'
+          );
+        EXCEPTION
+          WHEN duplicate_object THEN null;
+        END $$;
+      `)
+
+      // Create Sales Order Status enum
+      await pool.query(`
+        DO $$ BEGIN
+          CREATE TYPE "SalesOrderStatus" AS ENUM (
+            'DRAFT',
+            'CONFIRMED',
+            'PROCESSING',
+            'PARTIALLY_DELIVERED',
+            'DELIVERED',
+            'INVOICED',
+            'CANCELLED',
+            'CLOSED'
+          );
+        EXCEPTION
+          WHEN duplicate_object THEN null;
+        END $$;
+      `)
+
+      // ========================================
+      // APPOINTMENT SYSTEM ENUMS
+      // ========================================
+
+      // Create ResourceType enum
+      await pool.query(`
+        DO $$ BEGIN
+          CREATE TYPE "ResourceType" AS ENUM (
+            'STAFF',
+            'ROOM',
+            'EQUIPMENT',
+            'VEHICLE',
+            'OTHER'
+          );
+        EXCEPTION
+          WHEN duplicate_object THEN null;
+        END $$;
+      `)
+
+      // Create AppointmentStatus enum
+      await pool.query(`
+        DO $$ BEGIN
+          CREATE TYPE "AppointmentStatus" AS ENUM (
+            'BOOKING',
+            'SCHEDULED',
+            'CONFIRMED',
+            'REMINDED',
+            'CHECKED_IN',
+            'IN_PROGRESS',
+            'CHECKOUT',
+            'COMPLETED',
+            'NO_SHOW',
+            'CANCELLED',
+            'RESCHEDULED'
+          );
+        EXCEPTION
+          WHEN duplicate_object THEN null;
+        END $$;
+      `)
+
+      // Create AppointmentPaymentStatus enum
+      await pool.query(`
+        DO $$ BEGIN
+          CREATE TYPE "AppointmentPaymentStatus" AS ENUM (
+            'UNPAID',
+            'DEPOSIT_PAID',
+            'PAID',
+            'PARTIALLY_REFUNDED',
+            'REFUNDED'
+          );
+        EXCEPTION
+          WHEN duplicate_object THEN null;
+        END $$;
+      `)
+
+      // Create suppliers table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS suppliers (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          email TEXT,
+          phone TEXT,
+          address TEXT,
+          city TEXT,
+          state TEXT,
+          "zipCode" TEXT,
+          country TEXT,
+          "taxId" TEXT,
+          "registrationNo" TEXT,
+          "paymentTerms" TEXT,
+          "creditLimit" DECIMAL(10, 2),
+          "isActive" BOOLEAN NOT NULL DEFAULT true,
+          notes TEXT,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+      `)
+
+      // Create bills table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS bills (
+          id TEXT PRIMARY KEY,
+          "billNumber" TEXT NOT NULL,
+          "supplierId" TEXT NOT NULL,
+          "storeId" TEXT NOT NULL,
+          "billDate" TIMESTAMP(3) NOT NULL,
+          "dueDate" TIMESTAMP(3),
+          reference TEXT,
+          subtotal DECIMAL(10, 2) NOT NULL,
+          "taxAmount" DECIMAL(10, 2) NOT NULL,
+          total DECIMAL(10, 2) NOT NULL,
+          "paidAmount" DECIMAL(10, 2) NOT NULL DEFAULT 0,
+          "balanceDue" DECIMAL(10, 2) NOT NULL,
+          status "BillStatus" NOT NULL DEFAULT 'DRAFT',
+          "paymentStatus" "BillPaymentStatus" NOT NULL DEFAULT 'UNPAID',
+          notes TEXT,
+          "createdBy" TEXT,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "bills_supplierId_fkey" FOREIGN KEY ("supplierId") REFERENCES suppliers(id) ON DELETE CASCADE,
+          CONSTRAINT "bills_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE,
+          CONSTRAINT "bills_billNumber_storeId_key" UNIQUE ("billNumber", "storeId")
+        )
+      `)
+
+      // Add unique constraint for bills (skip if already exists - these databases were migrated already)
+      // Constraint created as part of initial table creation
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "bills_supplierId_idx" ON bills("supplierId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "bills_storeId_idx" ON bills("storeId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "bills_billDate_idx" ON bills("billDate")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "bills_status_idx" ON bills(status)
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "bills_paymentStatus_idx" ON bills("paymentStatus")
+      `)
+
+      // Create bill_items table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS bill_items (
+          id TEXT PRIMARY KEY,
+          "billId" TEXT NOT NULL,
+          "productId" TEXT,
+          description TEXT NOT NULL,
+          quantity DECIMAL(10, 3) NOT NULL,
+          "unitPrice" DECIMAL(10, 2) NOT NULL,
+          subtotal DECIMAL(10, 2) NOT NULL,
+          "taxAmount" DECIMAL(10, 2) NOT NULL,
+          total DECIMAL(10, 2) NOT NULL,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "bill_items_billId_fkey" FOREIGN KEY ("billId") REFERENCES bills(id) ON DELETE CASCADE,
+          CONSTRAINT "bill_items_productId_fkey" FOREIGN KEY ("productId") REFERENCES products(id) ON DELETE SET NULL
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "bill_items_billId_idx" ON bill_items("billId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "bill_items_productId_idx" ON bill_items("productId")
+      `)
+
+      // Create bill_item_taxes table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS bill_item_taxes (
+          id TEXT PRIMARY KEY,
+          "billItemId" TEXT NOT NULL,
+          "taxId" TEXT NOT NULL,
+          "taxName" TEXT NOT NULL,
+          "taxRate" DECIMAL(5, 2) NOT NULL,
+          "taxType" "TaxType" NOT NULL,
+          "taxAmount" DECIMAL(10, 2) NOT NULL,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "bill_item_taxes_billItemId_fkey" FOREIGN KEY ("billItemId") REFERENCES bill_items(id) ON DELETE CASCADE,
+          CONSTRAINT "bill_item_taxes_taxId_fkey" FOREIGN KEY ("taxId") REFERENCES taxes(id) ON DELETE CASCADE
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "bill_item_taxes_billItemId_idx" ON bill_item_taxes("billItemId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "bill_item_taxes_taxId_idx" ON bill_item_taxes("taxId")
+      `)
+
+      // Create bill_payments table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS bill_payments (
+          id TEXT PRIMARY KEY,
+          "billId" TEXT NOT NULL,
+          "paymentMethodId" TEXT,
+          amount DECIMAL(10, 2) NOT NULL,
+          "paymentDate" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "transactionId" TEXT,
+          reference TEXT,
+          notes TEXT,
+          status "PaymentStatus" NOT NULL DEFAULT 'COMPLETED',
+          "createdBy" TEXT,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "bill_payments_billId_fkey" FOREIGN KEY ("billId") REFERENCES bills(id) ON DELETE CASCADE,
+          CONSTRAINT "bill_payments_paymentMethodId_fkey" FOREIGN KEY ("paymentMethodId") REFERENCES payment_methods(id) ON DELETE SET NULL
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "bill_payments_billId_idx" ON bill_payments("billId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "bill_payments_paymentMethodId_idx" ON bill_payments("paymentMethodId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "bill_payments_paymentDate_idx" ON bill_payments("paymentDate")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "bill_payments_status_idx" ON bill_payments(status)
+      `)
+
+      // Create purchase_orders table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS purchase_orders (
+          id TEXT PRIMARY KEY,
+          "poNumber" TEXT NOT NULL,
+          "supplierId" TEXT NOT NULL,
+          "storeId" TEXT NOT NULL,
+          "orderDate" TIMESTAMP(3) NOT NULL,
+          "expectedDate" TIMESTAMP(3),
+          "receivedDate" TIMESTAMP(3),
+          reference TEXT,
+          subtotal DECIMAL(10, 2) NOT NULL,
+          "taxAmount" DECIMAL(10, 2) NOT NULL,
+          total DECIMAL(10, 2) NOT NULL,
+          status "PurchaseOrderStatus" NOT NULL DEFAULT 'DRAFT',
+          notes TEXT,
+          "createdBy" TEXT,
+          "approvedBy" TEXT,
+          "approvedAt" TIMESTAMP(3),
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "purchase_orders_supplierId_fkey" FOREIGN KEY ("supplierId") REFERENCES suppliers(id) ON DELETE CASCADE,
+          CONSTRAINT "purchase_orders_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE,
+          CONSTRAINT "purchase_orders_poNumber_storeId_key" UNIQUE ("poNumber", "storeId")
+        )
+      `)
+
+      // Add unique constraint for purchase_orders (skip if already exists - these databases were migrated already)
+      // Constraint created as part of initial table creation
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "purchase_orders_supplierId_idx" ON purchase_orders("supplierId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "purchase_orders_storeId_idx" ON purchase_orders("storeId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "purchase_orders_orderDate_idx" ON purchase_orders("orderDate")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "purchase_orders_status_idx" ON purchase_orders(status)
+      `)
+
+      // Create purchase_order_items table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS purchase_order_items (
+          id TEXT PRIMARY KEY,
+          "purchaseOrderId" TEXT NOT NULL,
+          "productId" TEXT,
+          "variantCombinationId" TEXT,
+          description TEXT NOT NULL,
+          quantity DECIMAL(10, 3) NOT NULL,
+          "unitPrice" DECIMAL(10, 2) NOT NULL,
+          "receivedQty" DECIMAL(10, 3) NOT NULL DEFAULT 0,
+          subtotal DECIMAL(10, 2) NOT NULL,
+          "taxAmount" DECIMAL(10, 2) NOT NULL,
+          total DECIMAL(10, 2) NOT NULL,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "purchase_order_items_purchaseOrderId_fkey" FOREIGN KEY ("purchaseOrderId") REFERENCES purchase_orders(id) ON DELETE CASCADE,
+          CONSTRAINT "purchase_order_items_productId_fkey" FOREIGN KEY ("productId") REFERENCES products(id) ON DELETE SET NULL,
+          CONSTRAINT "purchase_order_items_variantCombinationId_fkey" FOREIGN KEY ("variantCombinationId") REFERENCES product_variant_combinations(id) ON DELETE SET NULL
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "purchase_order_items_purchaseOrderId_idx" ON purchase_order_items("purchaseOrderId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "purchase_order_items_productId_idx" ON purchase_order_items("productId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "purchase_order_items_variantCombinationId_idx" ON purchase_order_items("variantCombinationId")
+      `)
+
+      // Create purchase_order_item_taxes table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS purchase_order_item_taxes (
+          id TEXT PRIMARY KEY,
+          "poItemId" TEXT NOT NULL,
+          "taxId" TEXT NOT NULL,
+          "taxName" TEXT NOT NULL,
+          "taxRate" DECIMAL(5, 2) NOT NULL,
+          "taxType" "TaxType" NOT NULL,
+          "taxAmount" DECIMAL(10, 2) NOT NULL,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "purchase_order_item_taxes_poItemId_fkey" FOREIGN KEY ("poItemId") REFERENCES purchase_order_items(id) ON DELETE CASCADE,
+          CONSTRAINT "purchase_order_item_taxes_taxId_fkey" FOREIGN KEY ("taxId") REFERENCES taxes(id) ON DELETE CASCADE
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "purchase_order_item_taxes_poItemId_idx" ON purchase_order_item_taxes("poItemId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "purchase_order_item_taxes_taxId_idx" ON purchase_order_item_taxes("taxId")
+      `)
+
+      console.log('✅ Supplier and purchase management tables created successfully')
+
+      // ====================================
+      // SALES ORDER MANAGEMENT
+      // ====================================
+      
+      console.log('🔄 Creating sales order management tables...')
+
+      // Create sales_orders table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS sales_orders (
+          id TEXT PRIMARY KEY,
+          "soNumber" TEXT NOT NULL,
+          "customerId" TEXT NOT NULL,
+          "storeId" TEXT NOT NULL,
+          "orderDate" TIMESTAMP(3) NOT NULL,
+          "deliveryDate" TIMESTAMP(3),
+          "expectedDeliveryDate" TIMESTAMP(3),
+          reference TEXT,
+          subtotal DECIMAL(10, 2) NOT NULL,
+          "taxAmount" DECIMAL(10, 2) NOT NULL,
+          total DECIMAL(10, 2) NOT NULL,
+          status "SalesOrderStatus" NOT NULL DEFAULT 'DRAFT',
+          "invoiceId" TEXT,
+          notes TEXT,
+          "createdBy" TEXT,
+          "approvedBy" TEXT,
+          "approvedAt" TIMESTAMP(3),
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "sales_orders_customerId_fkey" FOREIGN KEY ("customerId") REFERENCES customers(id) ON DELETE CASCADE,
+          CONSTRAINT "sales_orders_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE,
+          CONSTRAINT "sales_orders_invoiceId_fkey" FOREIGN KEY ("invoiceId") REFERENCES invoices(id) ON DELETE SET NULL,
+          CONSTRAINT "sales_orders_soNumber_storeId_key" UNIQUE ("soNumber", "storeId")
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "sales_orders_customerId_idx" ON sales_orders("customerId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "sales_orders_storeId_idx" ON sales_orders("storeId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "sales_orders_orderDate_idx" ON sales_orders("orderDate")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "sales_orders_status_idx" ON sales_orders(status)
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "sales_orders_invoiceId_idx" ON sales_orders("invoiceId")
+      `)
+
+      // Create sales_order_items table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS sales_order_items (
+          id TEXT PRIMARY KEY,
+          "salesOrderId" TEXT NOT NULL,
+          "productId" TEXT,
+          "variantCombinationId" TEXT,
+          description TEXT NOT NULL,
+          quantity DECIMAL(10, 3) NOT NULL,
+          "unitPrice" DECIMAL(10, 2) NOT NULL,
+          "deliveredQty" DECIMAL(10, 3) NOT NULL DEFAULT 0,
+          subtotal DECIMAL(10, 2) NOT NULL,
+          "taxAmount" DECIMAL(10, 2) NOT NULL,
+          total DECIMAL(10, 2) NOT NULL,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "sales_order_items_salesOrderId_fkey" FOREIGN KEY ("salesOrderId") REFERENCES sales_orders(id) ON DELETE CASCADE,
+          CONSTRAINT "sales_order_items_productId_fkey" FOREIGN KEY ("productId") REFERENCES products(id) ON DELETE SET NULL,
+          CONSTRAINT "sales_order_items_variantCombinationId_fkey" FOREIGN KEY ("variantCombinationId") REFERENCES product_variant_combinations(id) ON DELETE SET NULL
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "sales_order_items_salesOrderId_idx" ON sales_order_items("salesOrderId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "sales_order_items_productId_idx" ON sales_order_items("productId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "sales_order_items_variantCombinationId_idx" ON sales_order_items("variantCombinationId")
+      `)
+
+      // Create sales_order_item_taxes table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS sales_order_item_taxes (
+          id TEXT PRIMARY KEY,
+          "soItemId" TEXT NOT NULL,
+          "taxId" TEXT NOT NULL,
+          "taxName" TEXT NOT NULL,
+          "taxRate" DECIMAL(5, 2) NOT NULL,
+          "taxType" "TaxType" NOT NULL,
+          "taxAmount" DECIMAL(10, 2) NOT NULL,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "sales_order_item_taxes_soItemId_fkey" FOREIGN KEY ("soItemId") REFERENCES sales_order_items(id) ON DELETE CASCADE,
+          CONSTRAINT "sales_order_item_taxes_taxId_fkey" FOREIGN KEY ("taxId") REFERENCES taxes(id) ON DELETE CASCADE
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "sales_order_item_taxes_soItemId_idx" ON sales_order_item_taxes("soItemId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "sales_order_item_taxes_taxId_idx" ON sales_order_item_taxes("taxId")
+      `)
+
+      console.log('✅ Sales order management tables created successfully')
+
+      // ========================================
+      // APPOINTMENT SYSTEM TABLES
+      // ========================================
+
+      console.log('🔄 Creating appointment system tables...')
+
+      // Create appointment_services table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS appointment_services (
+          id TEXT PRIMARY KEY,
+          "storeId" TEXT NOT NULL,
+          name TEXT NOT NULL,
+          description TEXT,
+          category TEXT,
+          duration INTEGER NOT NULL,
+          "bufferTime" INTEGER NOT NULL DEFAULT 0,
+          "allowBooking" BOOLEAN NOT NULL DEFAULT true,
+          "advanceBookingDays" INTEGER,
+          price DECIMAL(10, 2) NOT NULL,
+          currency TEXT NOT NULL DEFAULT 'IDR',
+          deposit DECIMAL(10, 2),
+          "maxCapacity" INTEGER NOT NULL DEFAULT 1,
+          "displayOrder" INTEGER NOT NULL DEFAULT 0,
+          "isActive" BOOLEAN NOT NULL DEFAULT true,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "appointment_services_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "appointment_services_storeId_idx" ON appointment_services("storeId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "appointment_services_isActive_idx" ON appointment_services("isActive")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "appointment_services_category_idx" ON appointment_services(category)
+      `)
+
+      // Create appointment_resources table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS appointment_resources (
+          id TEXT PRIMARY KEY,
+          "storeId" TEXT NOT NULL,
+          type "ResourceType" NOT NULL,
+          name TEXT NOT NULL,
+          description TEXT,
+          "employeeId" TEXT,
+          "isActive" BOOLEAN NOT NULL DEFAULT true,
+          "defaultStartTime" TEXT,
+          "defaultEndTime" TEXT,
+          "displayOrder" INTEGER NOT NULL DEFAULT 0,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "appointment_resources_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE,
+          CONSTRAINT "appointment_resources_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES employees(id) ON DELETE SET NULL
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "appointment_resources_storeId_idx" ON appointment_resources("storeId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "appointment_resources_type_idx" ON appointment_resources(type)
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "appointment_resources_isActive_idx" ON appointment_resources("isActive")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "appointment_resources_employeeId_idx" ON appointment_resources("employeeId")
+      `)
+
+      // Create appointment_service_resources junction table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS appointment_service_resources (
+          id TEXT PRIMARY KEY,
+          "serviceId" TEXT NOT NULL,
+          "resourceId" TEXT NOT NULL,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "appointment_service_resources_serviceId_fkey" FOREIGN KEY ("serviceId") REFERENCES appointment_services(id) ON DELETE CASCADE,
+          CONSTRAINT "appointment_service_resources_resourceId_fkey" FOREIGN KEY ("resourceId") REFERENCES appointment_resources(id) ON DELETE CASCADE,
+          CONSTRAINT "appointment_service_resources_serviceId_resourceId_key" UNIQUE ("serviceId", "resourceId")
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "appointment_service_resources_serviceId_idx" ON appointment_service_resources("serviceId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "appointment_service_resources_resourceId_idx" ON appointment_service_resources("resourceId")
+      `)
+
+      // Create appointment_resource_time_off table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS appointment_resource_time_off (
+          id TEXT PRIMARY KEY,
+          "resourceId" TEXT NOT NULL,
+          "startTime" TIMESTAMP(3) NOT NULL,
+          "endTime" TIMESTAMP(3) NOT NULL,
+          reason TEXT,
+          "isRecurring" BOOLEAN NOT NULL DEFAULT false,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "appointment_resource_time_off_resourceId_fkey" FOREIGN KEY ("resourceId") REFERENCES appointment_resources(id) ON DELETE CASCADE
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "appointment_resource_time_off_resourceId_idx" ON appointment_resource_time_off("resourceId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "appointment_resource_time_off_startTime_idx" ON appointment_resource_time_off("startTime")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "appointment_resource_time_off_endTime_idx" ON appointment_resource_time_off("endTime")
+      `)
+
+      // Create appointments table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS appointments (
+          id TEXT PRIMARY KEY,
+          "storeId" TEXT NOT NULL,
+          "serviceId" TEXT NOT NULL,
+          "customerId" TEXT NOT NULL,
+          "employeeId" TEXT,
+          "appointmentNumber" TEXT NOT NULL,
+          "startTime" TIMESTAMP(3) NOT NULL,
+          "endTime" TIMESTAMP(3) NOT NULL,
+          "actualStartTime" TIMESTAMP(3),
+          "actualEndTime" TIMESTAMP(3),
+          status "AppointmentStatus" NOT NULL DEFAULT 'SCHEDULED',
+          "paymentStatus" "AppointmentPaymentStatus" NOT NULL DEFAULT 'UNPAID',
+          "customerName" TEXT NOT NULL,
+          "customerPhone" TEXT NOT NULL,
+          "customerEmail" TEXT,
+          price DECIMAL(10, 2) NOT NULL,
+          "depositPaid" DECIMAL(10, 2),
+          "totalPaid" DECIMAL(10, 2) NOT NULL DEFAULT 0,
+          notes TEXT,
+          "cancelReason" TEXT,
+          "noShowReason" TEXT,
+          "internalNotes" TEXT,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "appointments_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE,
+          CONSTRAINT "appointments_serviceId_fkey" FOREIGN KEY ("serviceId") REFERENCES appointment_services(id) ON DELETE CASCADE,
+          CONSTRAINT "appointments_customerId_fkey" FOREIGN KEY ("customerId") REFERENCES customers(id) ON DELETE CASCADE,
+          CONSTRAINT "appointments_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES employees(id) ON DELETE SET NULL,
+          CONSTRAINT "appointments_appointmentNumber_storeId_key" UNIQUE ("appointmentNumber", "storeId")
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "appointments_storeId_idx" ON appointments("storeId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "appointments_serviceId_idx" ON appointments("serviceId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "appointments_customerId_idx" ON appointments("customerId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "appointments_employeeId_idx" ON appointments("employeeId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "appointments_startTime_idx" ON appointments("startTime")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "appointments_endTime_idx" ON appointments("endTime")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "appointments_status_idx" ON appointments(status)
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "appointments_paymentStatus_idx" ON appointments("paymentStatus")
+      `)
+
+      // Create appointment_history table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS appointment_history (
+          id TEXT PRIMARY KEY,
+          "appointmentId" TEXT NOT NULL,
+          action TEXT NOT NULL,
+          "oldValue" TEXT,
+          "newValue" TEXT,
+          reason TEXT,
+          "changedBy" TEXT,
+          "changedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "appointment_history_appointmentId_fkey" FOREIGN KEY ("appointmentId") REFERENCES appointments(id) ON DELETE CASCADE
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "appointment_history_appointmentId_idx" ON appointment_history("appointmentId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "appointment_history_changedAt_idx" ON appointment_history("changedAt")
+      `)
+
+      // Create project_history table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS project_history (
+          id TEXT PRIMARY KEY,
+          project_id TEXT NOT NULL,
+          employee_id TEXT,
+          action TEXT NOT NULL,
+          field TEXT,
+          old_value TEXT,
+          new_value TEXT,
+          reason TEXT,
+          created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT fk_project_history_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+          CONSTRAINT fk_project_history_employee FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE SET NULL
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_project_history_project_id ON project_history(project_id)
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_project_history_employee_id ON project_history(employee_id)
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_project_history_created_at ON project_history(created_at)
+      `)
+
+      await pool.query(`
+        COMMENT ON TABLE project_history IS 'Audit trail for project changes'
+      `)
+
+      await pool.query(`
+        COMMENT ON COLUMN project_history.project_id IS 'ID of the project that was changed'
+      `)
+
+      await pool.query(`
+        COMMENT ON COLUMN project_history.employee_id IS 'ID of the employee who made the change'
+      `)
+
+      await pool.query(`
+        COMMENT ON COLUMN project_history.action IS 'Type of change (e.g., CREATED, UPDATED, STATUS_CHANGED)'
+      `)
+
+      await pool.query(`
+        COMMENT ON COLUMN project_history.field IS 'Field that was changed (e.g., status, priority, budget)'
+      `)
+
+      await pool.query(`
+        COMMENT ON COLUMN project_history.old_value IS 'Value before the change'
+      `)
+
+      await pool.query(`
+        COMMENT ON COLUMN project_history.new_value IS 'Value after the change'
+      `)
+
+      await pool.query(`
+        COMMENT ON COLUMN project_history.reason IS 'Optional reason for the change'
+      `)
+
+      // Create appointment_settings table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS appointment_settings (
+          id TEXT PRIMARY KEY,
+          "storeId" TEXT NOT NULL UNIQUE,
+          "allowOnlineBooking" BOOLEAN NOT NULL DEFAULT true,
+          "advanceBookingDays" INTEGER NOT NULL DEFAULT 30,
+          "minAdvanceBookingHours" INTEGER NOT NULL DEFAULT 2,
+          "maxDailyAppointments" INTEGER,
+          "slotInterval" INTEGER NOT NULL DEFAULT 30,
+          "startTime" TEXT NOT NULL DEFAULT '09:00',
+          "endTime" TEXT NOT NULL DEFAULT '17:00',
+          "workingDays" TEXT NOT NULL DEFAULT '1,2,3,4,5',
+          "allowDoubleBooking" BOOLEAN NOT NULL DEFAULT false,
+          "autoConfirm" BOOLEAN NOT NULL DEFAULT false,
+          "sendReminderEmail" BOOLEAN NOT NULL DEFAULT true,
+          "sendReminderSMS" BOOLEAN NOT NULL DEFAULT false,
+          "reminderHoursBefore" INTEGER NOT NULL DEFAULT 24,
+          "allowCancellation" BOOLEAN NOT NULL DEFAULT true,
+          "cancellationHoursBefore" INTEGER NOT NULL DEFAULT 24,
+          "chargeNoShowFee" BOOLEAN NOT NULL DEFAULT false,
+          "noShowFeePercentage" DECIMAL(5, 2) NOT NULL DEFAULT 0,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "appointment_settings_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "appointment_settings_storeId_idx" ON appointment_settings("storeId")
+      `)
+
+      console.log('✅ Appointment system tables created successfully')
+
+      // ====================================
+      // POST-TABLE-CREATION MIGRATIONS
+      // ====================================
+      
+      console.log('🔄 Running post-creation migrations for existing databases...')
+
+      // Add purchaseOrderItemId foreign key constraint to inventory_transactions
+      // (This runs after purchase_order_items table is created)
+      // Note: Column already exists in table, we just need to add the FK constraint
+      await pool.query(`
+        DO $$ BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints 
+            WHERE constraint_name = 'inventory_transactions_purchaseOrderItemId_fkey'
+            AND table_name = 'inventory_transactions'
+          ) THEN
+            ALTER TABLE inventory_transactions ADD CONSTRAINT "inventory_transactions_purchaseOrderItemId_fkey" 
+              FOREIGN KEY ("purchaseOrderItemId") REFERENCES purchase_order_items(id) ON DELETE SET NULL;
+          END IF;
+        END $$;
+      `)
+      
+      // Create index for purchaseOrderItemId in inventory_transactions if it doesn't exist
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "inventory_transactions_purchaseOrderItemId_idx" ON inventory_transactions("purchaseOrderItemId")
+      `)
+
+      // Add salesOrderItemId column to inventory_transactions if it doesn't exist
+      await pool.query(`
+        DO $$ BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'inventory_transactions' AND column_name = 'salesOrderItemId'
+          ) THEN
+            ALTER TABLE inventory_transactions ADD COLUMN "salesOrderItemId" TEXT;
+          END IF;
+        END $$;
+      `)
+
+      // Add salesOrderItemId foreign key constraint to inventory_transactions
+      // (This runs after sales_order_items table is created)
+      await pool.query(`
+        DO $$ BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints 
+            WHERE constraint_name = 'inventory_transactions_salesOrderItemId_fkey'
+            AND table_name = 'inventory_transactions'
+          ) THEN
+            ALTER TABLE inventory_transactions ADD CONSTRAINT "inventory_transactions_salesOrderItemId_fkey" 
+              FOREIGN KEY ("salesOrderItemId") REFERENCES sales_order_items(id) ON DELETE SET NULL;
+          END IF;
+        END $$;
+      `)
+      
+      // Create index for salesOrderItemId in inventory_transactions if it doesn't exist
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "inventory_transactions_salesOrderItemId_idx" ON inventory_transactions("salesOrderItemId")
+      `)
+
+      // Add variantCombinationId column to purchase_order_items if it doesn't exist
+      // (For databases created before variant support was added)
+      await pool.query(`
+        DO $$ BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'purchase_order_items' AND column_name = 'variantCombinationId'
+          ) THEN
+            ALTER TABLE purchase_order_items ADD COLUMN "variantCombinationId" TEXT;
+            ALTER TABLE purchase_order_items ADD CONSTRAINT "purchase_order_items_variantCombinationId_fkey" 
+              FOREIGN KEY ("variantCombinationId") REFERENCES product_variant_combinations(id) ON DELETE SET NULL;
+          END IF;
+        END $$;
+      `)
+      
+      // Create index for variantCombinationId in purchase_order_items if it doesn't exist
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "purchase_order_items_variantCombinationId_idx" ON purchase_order_items("variantCombinationId")
+      `)
+
+      console.log('✅ Post-creation migrations completed successfully')
+
+      // ====================================
+      // ACCOUNTING SYSTEM TABLES
+      // ====================================
+
+      console.log('🔄 Creating accounting system tables...')
+
+      // Create Account Type enum
+      await pool.query(`
+        DO $$ BEGIN
+          CREATE TYPE "AccountType" AS ENUM (
+            'ASSET',
+            'LIABILITY',
+            'EQUITY',
+            'REVENUE',
+            'EXPENSE'
+          );
+        EXCEPTION
+          WHEN duplicate_object THEN null;
+        END $$;
+      `)
+
+      // Create Account Category enum
+      await pool.query(`
+        DO $$ BEGIN
+          CREATE TYPE "AccountCategory" AS ENUM (
+            'CURRENT_ASSET',
+            'NON_CURRENT_ASSET',
+            'CURRENT_LIABILITY',
+            'NON_CURRENT_LIABILITY',
+            'EQUITY',
+            'OPERATING_REVENUE',
+            'NON_OPERATING_REVENUE',
+            'OPERATING_EXPENSE',
+            'NON_OPERATING_EXPENSE',
+            'COST_OF_GOODS_SOLD'
+          );
+        EXCEPTION
+          WHEN duplicate_object THEN null;
+        END $$;
+      `)
+
+      // Create Journal Entry Status enum
+      await pool.query(`
+        DO $$ BEGIN
+          CREATE TYPE "JournalEntryStatus" AS ENUM (
+            'DRAFT',
+            'POSTED',
+            'VOID'
+          );
+        EXCEPTION
+          WHEN duplicate_object THEN null;
+        END $$;
+      `)
+
+      // Create accounts table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS accounts (
+          id TEXT PRIMARY KEY,
+          code TEXT UNIQUE NOT NULL,
+          name TEXT NOT NULL,
+          type "AccountType" NOT NULL,
+          category "AccountCategory" NOT NULL,
+          description TEXT,
+          "isActive" BOOLEAN NOT NULL DEFAULT true,
+          balance DECIMAL(12, 2) NOT NULL DEFAULT 0,
+          "parentId" TEXT,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "accounts_parentId_fkey" FOREIGN KEY ("parentId") REFERENCES accounts(id) ON DELETE SET NULL
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "accounts_code_idx" ON accounts(code)
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "accounts_type_idx" ON accounts(type)
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "accounts_category_idx" ON accounts(category)
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "accounts_isActive_idx" ON accounts("isActive")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "accounts_parentId_idx" ON accounts("parentId")
+      `)
+
+      // Create account_mappings table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS account_mappings (
+          id TEXT PRIMARY KEY,
+          "tenantId" TEXT UNIQUE NOT NULL,
+          "purchaseOrderMappings" JSONB,
+          "billMappings" JSONB,
+          "paymentMappings" JSONB,
+          "salesMappings" JSONB,
+          "inventoryMappings" JSONB,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "account_mappings_tenantId_idx" ON account_mappings("tenantId")
+      `)
+
+      // Create journal_entries table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS journal_entries (
+          id TEXT PRIMARY KEY,
+          "storeId" TEXT NOT NULL,
+          "entryNumber" TEXT UNIQUE NOT NULL,
+          date TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          description TEXT NOT NULL,
+          reference TEXT,
+          status "JournalEntryStatus" NOT NULL DEFAULT 'DRAFT',
+          "createdById" TEXT NOT NULL,
+          "approvedById" TEXT,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "approvedAt" TIMESTAMP(3),
+          CONSTRAINT "journal_entries_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE,
+          CONSTRAINT "journal_entries_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES employees(id) ON DELETE RESTRICT,
+          CONSTRAINT "journal_entries_approvedById_fkey" FOREIGN KEY ("approvedById") REFERENCES employees(id) ON DELETE RESTRICT
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "journal_entries_storeId_idx" ON journal_entries("storeId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "journal_entries_date_idx" ON journal_entries(date)
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "journal_entries_status_idx" ON journal_entries(status)
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "journal_entries_createdById_idx" ON journal_entries("createdById")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "journal_entries_approvedById_idx" ON journal_entries("approvedById")
+      `)
+
+      // Create journal_entry_lines table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS journal_entry_lines (
+          id TEXT PRIMARY KEY,
+          "journalEntryId" TEXT NOT NULL,
+          "storeId" TEXT NOT NULL,
+          "accountId" TEXT NOT NULL,
+          description TEXT,
+          debit DECIMAL(12, 2) NOT NULL DEFAULT 0,
+          credit DECIMAL(12, 2) NOT NULL DEFAULT 0,
+          "lineNumber" INTEGER NOT NULL,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "journal_entry_lines_journalEntryId_fkey" FOREIGN KEY ("journalEntryId") REFERENCES journal_entries(id) ON DELETE CASCADE,
+          CONSTRAINT "journal_entry_lines_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE,
+          CONSTRAINT "journal_entry_lines_accountId_fkey" FOREIGN KEY ("accountId") REFERENCES accounts(id) ON DELETE RESTRICT
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "journal_entry_lines_journalEntryId_idx" ON journal_entry_lines("journalEntryId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "journal_entry_lines_storeId_idx" ON journal_entry_lines("storeId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "journal_entry_lines_accountId_idx" ON journal_entry_lines("accountId")
+      `)
+
+      console.log('✅ Accounting system tables created successfully')
+
+      // ====================================
       // SEED ROLE-BASED ACCESS CONTROL DATA
       // ====================================
       
       console.log('🔄 Seeding roles and modules...')
 
-      // Insert default modules
+      // Insert default modules with proper categorization
       await pool.query(`
-        INSERT INTO modules (id, name, "displayName", description, category, "sortOrder") VALUES
-        (gen_random_uuid()::text, 'dashboard', 'Dashboard', 'Main dashboard and overview', 'core', 1),
-        (gen_random_uuid()::text, 'products', 'Products', 'Product management', 'inventory', 2),
-        (gen_random_uuid()::text, 'inventory', 'Inventory', 'Stock and inventory tracking', 'inventory', 3),
-        (gen_random_uuid()::text, 'orders', 'Orders', 'Order management and processing', 'sales', 4),
-        (gen_random_uuid()::text, 'customers', 'Customers', 'Customer management', 'sales', 5),
-        (gen_random_uuid()::text, 'suppliers', 'Suppliers', 'Supplier management', 'inventory', 6),
-        (gen_random_uuid()::text, 'reports', 'Reports', 'Analytics and reporting', 'management', 7),
-        (gen_random_uuid()::text, 'settings', 'Settings', 'System settings and configuration', 'management', 8),
-        (gen_random_uuid()::text, 'user_management', 'User Management', 'Employee and user management', 'management', 9),
-        (gen_random_uuid()::text, 'employees', 'Employees', 'Employee management and records', 'management', 10),
-        (gen_random_uuid()::text, 'financial', 'Financial', 'Financial management and accounting', 'management', 11),
-        (gen_random_uuid()::text, 'promotions', 'Promotions', 'Discount and promotion management', 'sales', 12),
-        (gen_random_uuid()::text, 'sync', 'Data Sync', 'Data synchronization', 'core', 13)
+        INSERT INTO modules (id, name, "displayName", description, category, "sortOrder", "isActive") VALUES
+        -- Core Modules
+        (gen_random_uuid()::text, 'dashboard', 'Dashboard', 'Main dashboard and overview', 'core', 1, true),
+        (gen_random_uuid()::text, 'pos', 'Point of Sale', 'POS terminal and checkout', 'core', 2, true),
+        
+        -- Inventory & Products
+        (gen_random_uuid()::text, 'products', 'Products', 'Product catalog management', 'inventory', 10, true),
+        (gen_random_uuid()::text, 'categories', 'Categories', 'Product category management', 'inventory', 11, true),
+        (gen_random_uuid()::text, 'inventory', 'Inventory', 'Stock and inventory tracking', 'inventory', 12, true),
+        
+        -- Procurement
+        (gen_random_uuid()::text, 'suppliers', 'Suppliers', 'Supplier management', 'procurement', 15, true),
+        (gen_random_uuid()::text, 'purchase-orders', 'Purchase Orders', 'Purchase order management', 'procurement', 16, true),
+        (gen_random_uuid()::text, 'bills', 'Bills', 'Supplier bill and payment management', 'procurement', 17, true),
+        
+        -- Sales & Orders
+        (gen_random_uuid()::text, 'orders', 'Orders', 'Order management and processing', 'sales', 20, true),
+        (gen_random_uuid()::text, 'customers', 'Customers', 'Customer relationship management', 'sales', 21, true),
+        (gen_random_uuid()::text, 'invoices', 'Invoices', 'Invoice and billing management', 'sales', 22, true),
+        (gen_random_uuid()::text, 'promotions', 'Promotions', 'Discount and promotion management', 'sales', 23, true),
+        
+        -- Financial & Accounting
+        (gen_random_uuid()::text, 'accounting', 'Accounting', 'Journal entries and chart of accounts', 'financial', 30, true),
+        (gen_random_uuid()::text, 'financial', 'Financial Reports', 'Financial management and reporting', 'financial', 31, true),
+        (gen_random_uuid()::text, 'payments', 'Payment Methods', 'Payment method configuration', 'financial', 32, true),
+        
+        -- Reports & Analytics
+        (gen_random_uuid()::text, 'reports', 'Reports', 'Sales and business analytics', 'reports', 40, true),
+        
+        -- Management
+        (gen_random_uuid()::text, 'employees', 'Employees', 'Employee management and records', 'management', 50, true),
+        (gen_random_uuid()::text, 'stores', 'Stores', 'Store location management', 'management', 51, true),
+        (gen_random_uuid()::text, 'pos_devices', 'POS Devices', 'POS device management', 'management', 52, true),
+        (gen_random_uuid()::text, 'settings', 'Settings', 'System settings and configuration', 'management', 53, true),
+        (gen_random_uuid()::text, 'roles', 'Roles & Permissions', 'User role and permission management', 'management', 54, true),
+        
+        -- System
+        (gen_random_uuid()::text, 'sync', 'Data Sync', 'Data synchronization', 'system', 60, true),
+        (gen_random_uuid()::text, 'audit', 'Audit Logs', 'System audit and activity logs', 'system', 61, true)
         ON CONFLICT (name) DO NOTHING
       `)
 
-      // Insert default roles
+      // Insert default roles with proper hierarchy
       await pool.query(`
-        INSERT INTO roles (id, name, description, "isDefault") VALUES
-        (gen_random_uuid()::text, 'Administrator', 'Full system access', false),
-        (gen_random_uuid()::text, 'Store Manager', 'Store management and operations', false),
-        (gen_random_uuid()::text, 'Assistant Manager', 'Assistant management role', false),
-        (gen_random_uuid()::text, 'Inventory Manager', 'Inventory and product management', false),
-        (gen_random_uuid()::text, 'Cashier', 'Point of sale operations', true),
-        (gen_random_uuid()::text, 'Sales Associate', 'Sales and customer service', false),
-        (gen_random_uuid()::text, 'Customer Service', 'Customer support and service', false),
-        (gen_random_uuid()::text, 'Security', 'Security and monitoring', false),
-        (gen_random_uuid()::text, 'Maintenance', 'System maintenance', false)
+        INSERT INTO roles (id, name, description, "isDefault", "isActive") VALUES
+        (gen_random_uuid()::text, 'Administrator', 'Full system access with all permissions', false, true),
+        (gen_random_uuid()::text, 'Store Manager', 'Manages store operations, staff, and inventory', false, true),
+        (gen_random_uuid()::text, 'Assistant Manager', 'Assists with store management and supervises staff', false, true),
+        (gen_random_uuid()::text, 'Accountant', 'Manages financial records and accounting', false, true),
+        (gen_random_uuid()::text, 'Inventory Manager', 'Manages inventory, products, and suppliers', false, true),
+        (gen_random_uuid()::text, 'Cashier', 'Processes sales and handles customer transactions', true, true),
+        (gen_random_uuid()::text, 'Sales Associate', 'Assists customers and processes sales', false, true),
+        (gen_random_uuid()::text, 'Stock Clerk', 'Manages stock and inventory updates', false, true)
         ON CONFLICT (name) DO NOTHING
       `)
 
-      // Set up default permissions for Administrator role (full access)
+      console.log('✅ Modules and roles created')
+
+      // Set up permissions for Administrator role (full access to everything)
       await pool.query(`
         WITH admin_role AS (
-          SELECT id FROM roles WHERE name = 'Administrator'
+          SELECT id FROM roles WHERE name = 'Administrator' LIMIT 1
         )
         INSERT INTO role_modules (id, "roleId", "moduleId", "canRead", "canWrite", "canDelete", "canAdmin")
         SELECT 
@@ -1247,10 +2654,10 @@ export class TenantDatabaseManager {
         ON CONFLICT ("roleId", "moduleId") DO NOTHING
       `)
 
-      // Set up default permissions for Store Manager role
+      // Set up permissions for Store Manager role (full operational access except system settings)
       await pool.query(`
         WITH manager_role AS (
-          SELECT id FROM roles WHERE name = 'Store Manager'
+          SELECT id FROM roles WHERE name = 'Store Manager' LIMIT 1
         )
         INSERT INTO role_modules (id, "roleId", "moduleId", "canRead", "canWrite", "canDelete", "canAdmin")
         SELECT 
@@ -1259,26 +2666,116 @@ export class TenantDatabaseManager {
           modules.id,
           true,
           CASE 
-            WHEN modules.name IN ('settings', 'user_management', 'employees', 'sync') THEN false 
+            WHEN modules.name IN ('audit', 'sync') THEN false 
             ELSE true 
           END,
           CASE 
-            WHEN modules.name IN ('financial', 'settings', 'user_management', 'employees', 'sync') THEN false 
+            WHEN modules.name IN ('audit', 'sync', 'roles') THEN false 
             ELSE true 
           END,
           false
         FROM manager_role, modules
+        WHERE modules.name NOT IN ('sync')
         ON CONFLICT ("roleId", "moduleId") DO NOTHING
       `)
 
-      // Set up default permissions for Cashier role
+      // Set up permissions for Assistant Manager role
+      await pool.query(`
+        WITH assistant_role AS (
+          SELECT id FROM roles WHERE name = 'Assistant Manager' LIMIT 1
+        ),
+        assistant_modules AS (
+          SELECT id FROM modules 
+          WHERE name IN ('dashboard', 'pos', 'products', 'categories', 'inventory', 'orders', 'customers', 
+                         'invoices', 'promotions', 'employees', 'reports')
+        )
+        INSERT INTO role_modules (id, "roleId", "moduleId", "canRead", "canWrite", "canDelete", "canAdmin")
+        SELECT 
+          gen_random_uuid()::text,
+          assistant_role.id,
+          assistant_modules.id,
+          true,
+          CASE 
+            WHEN modules.name IN ('employees', 'financial') THEN false 
+            ELSE true 
+          END,
+          CASE 
+            WHEN modules.name IN ('employees', 'financial', 'invoices') THEN false 
+            ELSE true 
+          END,
+          false
+        FROM assistant_role, assistant_modules
+        JOIN modules ON assistant_modules.id = modules.id
+        ON CONFLICT ("roleId", "moduleId") DO NOTHING
+      `)
+
+      // Set up permissions for Accountant role (financial focus)
+      await pool.query(`
+        WITH accountant_role AS (
+          SELECT id FROM roles WHERE name = 'Accountant' LIMIT 1
+        ),
+        accountant_modules AS (
+          SELECT id FROM modules 
+          WHERE name IN ('dashboard', 'accounting', 'financial', 'invoices', 'bills', 'payments', 'reports', 'orders', 'customers')
+        )
+        INSERT INTO role_modules (id, "roleId", "moduleId", "canRead", "canWrite", "canDelete", "canAdmin")
+        SELECT 
+          gen_random_uuid()::text,
+          accountant_role.id,
+          accountant_modules.id,
+          true,
+          CASE 
+            WHEN modules.name IN ('accounting', 'financial', 'invoices', 'bills', 'payments') THEN true 
+            ELSE false 
+          END,
+          CASE 
+            WHEN modules.name IN ('accounting', 'bills') THEN true 
+            ELSE false 
+          END,
+          false
+        FROM accountant_role, accountant_modules
+        JOIN modules ON accountant_modules.id = modules.id
+        ON CONFLICT ("roleId", "moduleId") DO NOTHING
+      `)
+
+      // Set up permissions for Inventory Manager role
+      await pool.query(`
+        WITH inventory_role AS (
+          SELECT id FROM roles WHERE name = 'Inventory Manager' LIMIT 1
+        ),
+        inventory_modules AS (
+          SELECT id FROM modules 
+          WHERE name IN ('dashboard', 'products', 'categories', 'inventory', 'suppliers', 'purchase-orders', 'bills',
+                         'orders', 'reports', 'pos')
+        )
+        INSERT INTO role_modules (id, "roleId", "moduleId", "canRead", "canWrite", "canDelete", "canAdmin")
+        SELECT 
+          gen_random_uuid()::text,
+          inventory_role.id,
+          inventory_modules.id,
+          true,
+          CASE 
+            WHEN modules.name IN ('products', 'categories', 'inventory', 'suppliers', 'purchase-orders', 'bills') THEN true 
+            ELSE false 
+          END,
+          CASE 
+            WHEN modules.name IN ('products', 'categories', 'inventory', 'purchase-orders') THEN true 
+            ELSE false 
+          END,
+          false
+        FROM inventory_role, inventory_modules
+        JOIN modules ON inventory_modules.id = modules.id
+        ON CONFLICT ("roleId", "moduleId") DO NOTHING
+      `)
+
+      // Set up permissions for Cashier role (POS focused)
       await pool.query(`
         WITH cashier_role AS (
-          SELECT id FROM roles WHERE name = 'Cashier'
+          SELECT id FROM roles WHERE name = 'Cashier' LIMIT 1
         ),
         cashier_modules AS (
           SELECT id FROM modules 
-          WHERE name IN ('dashboard', 'products', 'inventory', 'orders', 'customers', 'promotions')
+          WHERE name IN ('dashboard', 'pos', 'products', 'orders', 'customers', 'invoices', 'promotions')
         )
         INSERT INTO role_modules (id, "roleId", "moduleId", "canRead", "canWrite", "canDelete", "canAdmin")
         SELECT 
@@ -1287,7 +2784,7 @@ export class TenantDatabaseManager {
           cashier_modules.id,
           true,
           CASE 
-            WHEN modules.name IN ('orders', 'customers') THEN true 
+            WHEN modules.name IN ('pos', 'orders', 'customers', 'invoices') THEN true 
             ELSE false 
           END,
           false,
@@ -1297,43 +2794,14 @@ export class TenantDatabaseManager {
         ON CONFLICT ("roleId", "moduleId") DO NOTHING
       `)
 
-      // Set up default permissions for Inventory Manager role
-      await pool.query(`
-        WITH inventory_role AS (
-          SELECT id FROM roles WHERE name = 'Inventory Manager'
-        ),
-        inventory_modules AS (
-          SELECT id FROM modules 
-          WHERE name IN ('dashboard', 'products', 'inventory', 'orders', 'customers', 'suppliers', 'reports', 'promotions', 'sync')
-        )
-        INSERT INTO role_modules (id, "roleId", "moduleId", "canRead", "canWrite", "canDelete", "canAdmin")
-        SELECT 
-          gen_random_uuid()::text,
-          inventory_role.id,
-          inventory_modules.id,
-          true,
-          CASE 
-            WHEN modules.name IN ('products', 'inventory', 'suppliers') THEN true 
-            ELSE false 
-          END,
-          CASE 
-            WHEN modules.name IN ('products', 'inventory') THEN true 
-            ELSE false 
-          END,
-          false
-        FROM inventory_role, inventory_modules
-        JOIN modules ON inventory_modules.id = modules.id
-        ON CONFLICT ("roleId", "moduleId") DO NOTHING
-      `)
-
-      // Set up default permissions for Sales Associate role
+      // Set up permissions for Sales Associate role
       await pool.query(`
         WITH sales_role AS (
-          SELECT id FROM roles WHERE name = 'Sales Associate'
+          SELECT id FROM roles WHERE name = 'Sales Associate' LIMIT 1
         ),
         sales_modules AS (
           SELECT id FROM modules 
-          WHERE name IN ('dashboard', 'products', 'inventory', 'orders', 'customers', 'reports', 'promotions')
+          WHERE name IN ('dashboard', 'pos', 'products', 'orders', 'customers', 'invoices', 'promotions', 'reports')
         )
         INSERT INTO role_modules (id, "roleId", "moduleId", "canRead", "canWrite", "canDelete", "canAdmin")
         SELECT 
@@ -1342,20 +2810,43 @@ export class TenantDatabaseManager {
           sales_modules.id,
           true,
           CASE 
-            WHEN modules.name IN ('orders', 'customers', 'promotions') THEN true 
+            WHEN modules.name IN ('pos', 'orders', 'customers', 'invoices') THEN true 
             ELSE false 
           END,
-          CASE 
-            WHEN modules.name IN ('customers') THEN true 
-            ELSE false 
-          END,
+          false,
           false
         FROM sales_role, sales_modules
         JOIN modules ON sales_modules.id = modules.id
         ON CONFLICT ("roleId", "moduleId") DO NOTHING
       `)
 
-      console.log('✅ Roles and modules seeded successfully')
+      // Set up permissions for Stock Clerk role
+      await pool.query(`
+        WITH stock_role AS (
+          SELECT id FROM roles WHERE name = 'Stock Clerk' LIMIT 1
+        ),
+        stock_modules AS (
+          SELECT id FROM modules 
+          WHERE name IN ('dashboard', 'products', 'inventory', 'suppliers', 'categories')
+        )
+        INSERT INTO role_modules (id, "roleId", "moduleId", "canRead", "canWrite", "canDelete", "canAdmin")
+        SELECT 
+          gen_random_uuid()::text,
+          stock_role.id,
+          stock_modules.id,
+          true,
+          CASE 
+            WHEN modules.name IN ('inventory') THEN true 
+            ELSE false 
+          END,
+          false,
+          false
+        FROM stock_role, stock_modules
+        JOIN modules ON stock_modules.id = modules.id
+        ON CONFLICT ("roleId", "moduleId") DO NOTHING
+      `)
+
+      console.log('✅ Role permissions configured successfully')
 
       // Add foreign key constraint for employees.roleId -> roles.id after roles are seeded
       await pool.query(`
@@ -1454,6 +2945,195 @@ export class TenantDatabaseManager {
     } catch (error) {
       console.error('❌ Error checking tenant database schema:', error)
       throw error
+    } finally {
+      await pool.end()
+    }
+  }
+
+  /**
+   * Seed default accounts for a new tenant
+   * This creates a standard chart of accounts
+   */
+  static async seedDefaultAccounts(databaseUrl: string): Promise<void> {
+    const pool = new Pool({ connectionString: databaseUrl })
+
+    try {
+      console.log('🌱 Seeding default accounts...')
+
+      // Check if accounts already exist
+      const checkResult = await pool.query('SELECT COUNT(*) as count FROM accounts')
+      const accountCount = parseInt(checkResult.rows[0].count)
+
+      if (accountCount > 0) {
+        console.log('⏭️  Accounts already exist, skipping seed')
+        return
+      }
+
+      // Insert default chart of accounts
+      await pool.query(`
+        INSERT INTO accounts (id, code, name, type, category, description, "isActive", balance)
+        VALUES 
+          -- ASSETS
+          ('acc_1000', '1000', 'Cash', 'ASSET', 'CURRENT_ASSET', 'Cash on hand and in bank', true, 0),
+          ('acc_1010', '1010', 'Petty Cash', 'ASSET', 'CURRENT_ASSET', 'Small cash fund for minor expenses', true, 0),
+          ('acc_1100', '1100', 'Accounts Receivable', 'ASSET', 'CURRENT_ASSET', 'Money owed by customers', true, 0),
+          ('acc_1200', '1200', 'Inventory', 'ASSET', 'CURRENT_ASSET', 'Products available for sale', true, 0),
+          ('acc_1300', '1300', 'Prepaid Expenses', 'ASSET', 'CURRENT_ASSET', 'Expenses paid in advance', true, 0),
+          ('acc_1500', '1500', 'Equipment', 'ASSET', 'NON_CURRENT_ASSET', 'Business equipment and machinery', true, 0),
+          ('acc_1510', '1510', 'Furniture & Fixtures', 'ASSET', 'NON_CURRENT_ASSET', 'Office furniture and fixtures', true, 0),
+          ('acc_1600', '1600', 'Accumulated Depreciation', 'ASSET', 'NON_CURRENT_ASSET', 'Accumulated depreciation on fixed assets', true, 0),
+          
+          -- LIABILITIES
+          ('acc_2000', '2000', 'Accounts Payable', 'LIABILITY', 'CURRENT_LIABILITY', 'Money owed to suppliers', true, 0),
+          ('acc_2100', '2100', 'Sales Tax Payable', 'LIABILITY', 'CURRENT_LIABILITY', 'Sales tax collected from customers', true, 0),
+          ('acc_2200', '2200', 'Wages Payable', 'LIABILITY', 'CURRENT_LIABILITY', 'Salaries and wages owed to employees', true, 0),
+          ('acc_2300', '2300', 'Short-term Loans', 'LIABILITY', 'CURRENT_LIABILITY', 'Loans due within one year', true, 0),
+          ('acc_2500', '2500', 'Long-term Loans', 'LIABILITY', 'NON_CURRENT_LIABILITY', 'Loans due after one year', true, 0),
+          
+          -- EQUITY
+          ('acc_3000', '3000', 'Owner''s Equity', 'EQUITY', 'EQUITY', 'Owner''s investment in the business', true, 0),
+          ('acc_3100', '3100', 'Retained Earnings', 'EQUITY', 'EQUITY', 'Accumulated profits retained in business', true, 0),
+          ('acc_3200', '3200', 'Drawings', 'EQUITY', 'EQUITY', 'Owner withdrawals from the business', true, 0),
+          
+          -- REVENUE
+          ('acc_4000', '4000', 'Sales Revenue', 'REVENUE', 'OPERATING_REVENUE', 'Revenue from product sales', true, 0),
+          ('acc_4100', '4100', 'Service Revenue', 'REVENUE', 'OPERATING_REVENUE', 'Revenue from services provided', true, 0),
+          ('acc_4900', '4900', 'Other Income', 'REVENUE', 'NON_OPERATING_REVENUE', 'Miscellaneous income', true, 0),
+          
+          -- EXPENSES - Cost of Goods Sold
+          ('acc_5000', '5000', 'Cost of Goods Sold', 'EXPENSE', 'COST_OF_GOODS_SOLD', 'Direct costs of products sold', true, 0),
+          ('acc_5100', '5100', 'Purchase Returns', 'EXPENSE', 'COST_OF_GOODS_SOLD', 'Returns of purchased inventory', true, 0),
+          
+          -- EXPENSES - Operating
+          ('acc_6000', '6000', 'Salaries & Wages', 'EXPENSE', 'OPERATING_EXPENSE', 'Employee salaries and wages', true, 0),
+          ('acc_6100', '6100', 'Rent Expense', 'EXPENSE', 'OPERATING_EXPENSE', 'Rent for business premises', true, 0),
+          ('acc_6200', '6200', 'Utilities', 'EXPENSE', 'OPERATING_EXPENSE', 'Electricity, water, internet', true, 0),
+          ('acc_6300', '6300', 'Office Supplies', 'EXPENSE', 'OPERATING_EXPENSE', 'Office supplies and materials', true, 0),
+          ('acc_6400', '6400', 'Marketing & Advertising', 'EXPENSE', 'OPERATING_EXPENSE', 'Marketing and promotional expenses', true, 0),
+          ('acc_6500', '6500', 'Insurance', 'EXPENSE', 'OPERATING_EXPENSE', 'Business insurance premiums', true, 0),
+          ('acc_6600', '6600', 'Repairs & Maintenance', 'EXPENSE', 'OPERATING_EXPENSE', 'Equipment and property maintenance', true, 0),
+          ('acc_6700', '6700', 'Depreciation Expense', 'EXPENSE', 'OPERATING_EXPENSE', 'Depreciation of fixed assets', true, 0),
+          ('acc_6800', '6800', 'Bank Charges', 'EXPENSE', 'OPERATING_EXPENSE', 'Bank fees and charges', true, 0),
+          ('acc_6900', '6900', 'Miscellaneous Expense', 'EXPENSE', 'OPERATING_EXPENSE', 'Other operating expenses', true, 0),
+          
+          -- EXPENSES - Non-Operating
+          ('acc_7000', '7000', 'Interest Expense', 'EXPENSE', 'NON_OPERATING_EXPENSE', 'Interest on loans and debts', true, 0),
+          ('acc_7100', '7100', 'Loss on Asset Disposal', 'EXPENSE', 'NON_OPERATING_EXPENSE', 'Loss from selling assets', true, 0)
+        ON CONFLICT (id) DO NOTHING
+      `)
+
+      console.log('✅ Default accounts seeded successfully')
+    } catch (error) {
+      console.error('❌ Error seeding default accounts:', error)
+      throw new Error(`Failed to seed default accounts: ${error instanceof Error ? error.message : 'Unknown error'}`)
+    } finally {
+      await pool.end()
+    }
+  }
+
+  /**
+   * Seed default store for a new tenant
+   * Creates a default store named "Main Store" on signup
+   */
+  static async seedDefaultStore(databaseUrl: string, tenantName: string): Promise<void> {
+    const pool = new Pool({ connectionString: databaseUrl })
+
+    try {
+      console.log('🏪 Seeding default store...')
+
+      // Check if stores already exist
+      const checkResult = await pool.query('SELECT COUNT(*) as count FROM stores')
+      const storeCount = parseInt(checkResult.rows[0].count)
+
+      if (storeCount > 0) {
+        console.log('⏭️  Store already exists, skipping seed')
+        return
+      }
+
+      // Generate a unique ID for the store
+      const storeId = `store_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`
+
+      // Insert default store
+      await pool.query(`
+        INSERT INTO stores (id, name, address, city, state, "zipCode", country, phone, email, "taxRate", "isActive", "createdAt", "updatedAt")
+        VALUES ($1, $2, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, true, NOW(), NOW())
+      `, [storeId, `${tenantName} - Main Store`])
+
+      console.log('✅ Default store seeded successfully:', storeId)
+    } catch (error) {
+      console.error('❌ Error seeding default store:', error)
+      throw new Error(`Failed to seed default store: ${error instanceof Error ? error.message : 'Unknown error'}`)
+    } finally {
+      await pool.end()
+    }
+  }
+
+  /**
+   * Seed default appointment system data (settings, sample service)
+   */
+  static async seedAppointmentSystem(databaseUrl: string): Promise<void> {
+    const pool = new Pool({ connectionString: databaseUrl })
+
+    try {
+      console.log('📅 Seeding appointment system...')
+
+      // Get the first store
+      const storeResult = await pool.query('SELECT id FROM stores LIMIT 1')
+      if (storeResult.rows.length === 0) {
+        console.log('⏭️  No store found, skipping appointment seed')
+        return
+      }
+      const storeId = storeResult.rows[0].id
+
+      // Check if appointment settings already exist
+      const settingsResult = await pool.query('SELECT COUNT(*) as count FROM appointment_settings WHERE "storeId" = $1', [storeId])
+      const settingsCount = parseInt(settingsResult.rows[0].count)
+
+      if (settingsCount > 0) {
+        console.log('⏭️  Appointment settings already exist, skipping seed')
+        return
+      }
+
+      // Insert default appointment settings
+      const settingsId = `appsetting_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`
+      await pool.query(`
+        INSERT INTO appointment_settings (
+          id, "storeId", "allowOnlineBooking", "advanceBookingDays", "minAdvanceBookingHours",
+          "slotInterval", "startTime", "endTime", "workingDays", "allowDoubleBooking",
+          "autoConfirm", "sendReminderEmail", "sendReminderSMS", "reminderHoursBefore",
+          "allowCancellation", "cancellationHoursBefore", "chargeNoShowFee", "noShowFeePercentage",
+          "createdAt", "updatedAt"
+        )
+        VALUES (
+          $1, $2, true, 30, 2,
+          30, '09:00', '17:00', '1,2,3,4,5', false,
+          false, true, false, 24,
+          true, 24, false, 0,
+          NOW(), NOW()
+        )
+      `, [settingsId, storeId])
+
+      // Insert a sample service
+      const serviceId = `service_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`
+      await pool.query(`
+        INSERT INTO appointment_services (
+          id, "storeId", name, description, category,
+          duration, "bufferTime", "allowBooking", "advanceBookingDays",
+          price, currency, "maxCapacity", "displayOrder", "isActive",
+          "createdAt", "updatedAt"
+        )
+        VALUES (
+          $1, $2, 'General Consultation', 'Standard consultation service', 'Consultation',
+          30, 5, true, NULL,
+          100000, 'IDR', 1, 1, true,
+          NOW(), NOW()
+        )
+      `, [serviceId, storeId])
+
+      console.log('✅ Appointment system seeded successfully')
+    } catch (error) {
+      console.error('❌ Error seeding appointment system:', error)
+      throw new Error(`Failed to seed appointment system: ${error instanceof Error ? error.message : 'Unknown error'}`)
     } finally {
       await pool.end()
     }

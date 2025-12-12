@@ -117,7 +117,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json()
-    const { firstName, lastName, email, phone, role, hourlyRate, hiredAt, isActive } = body
+    const { firstName, lastName, email, phone, role, hourlyRate, hiredAt, isActive, allowedStoreIds } = body
 
     // Validate required fields (email is now optional)
     if (!firstName || !lastName || !role) {
@@ -207,6 +207,7 @@ export async function POST(request: NextRequest) {
         hourlyRate: hourlyRate ? parseFloat(hourlyRate) : null,
         hiredAt: hiredAt ? new Date(hiredAt) : null,
         isActive: isActive !== undefined ? isActive : true,
+        allowedStoreIds: allowedStoreIds || [],
       },
     })
 

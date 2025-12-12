@@ -10,6 +10,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { AccountCombobox } from '@/components/ui/account-combobox';
 import { Plus, Trash2, AlertCircle, Save, Send } from 'lucide-react';
+import { useSelectedStore } from '@/hooks/use-selected-store';
 
 interface Account {
   id: string;
@@ -43,6 +44,7 @@ interface FormErrors {
 
 export default function NewJournalEntryPage() {
   const router = useRouter();
+  const selectedStoreId = useSelectedStore();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [currentEmployee, setCurrentEmployee] = useState<Employee | null>(null);
@@ -62,6 +64,8 @@ export default function NewJournalEntryPage() {
 
   // Load accounts and current employee
   useEffect(() => {
+    if (!selectedStoreId) return;
+
     const fetchData = async () => {
       try {
         setLoadingAccounts(true);
@@ -107,7 +111,7 @@ export default function NewJournalEntryPage() {
     };
 
     fetchData();
-  }, []);
+  }, [selectedStoreId]);
 
   // Calculate totals
   const calculateTotals = () => {
@@ -222,8 +226,13 @@ export default function NewJournalEntryPage() {
     setLoading(true);
 
     try {
+      if (!selectedStoreId) {
+        throw new Error('No store selected');
+      }
+
       // Create journal entry
       const payload = {
+        storeId: selectedStoreId,
         date: new Date(date).toISOString(),
         description,
         reference: reference || undefined,
@@ -236,6 +245,8 @@ export default function NewJournalEntryPage() {
         })),
       };
 
+      console.log('Creating journal entry with payload:', payload);
+
       const response = await fetch('/api/tenant/journal-entries', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -244,14 +255,21 @@ export default function NewJournalEntryPage() {
 
       if (!response.ok) {
         const errorData = await response.json();
-        throw new Error(errorData.error || 'Failed to create journal entry');
+        console.error('API Error:', errorData);
+        throw new Error(errorData.error || errorData.details || 'Failed to create journal entry');
       }
 
       const data = await response.json();
+      console.log('Journal entry created successfully:', data);
 
       // If user wants to post immediately
       if (postImmediately) {
-        const postResponse = await fetch(`/api/tenant/journal-entries/${data.id}/post`, {
+        const entryId = data.entry?.id || data.id;
+        if (!entryId) {
+          throw new Error('No journal entry ID returned from server');
+        }
+
+        const postResponse = await fetch(`/api/tenant/journal-entries/${entryId}/post`, {
           method: 'POST',
         });
 
@@ -282,6 +300,20 @@ export default function NewJournalEntryPage() {
         <Card>
           <CardContent className="py-6">
             <p className="text-center text-muted-foreground">Loading accounts...</p>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  if (!selectedStoreId) {
+    return (
+      <div className="container mx-auto py-6">
+        <Card>
+          <CardContent className="py-6">
+            <p className="text-center text-muted-foreground">
+              Please select a store to create a journal entry
+            </p>
           </CardContent>
         </Card>
       </div>

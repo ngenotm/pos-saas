@@ -16,6 +16,7 @@ import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { PlusCircle, Eye, Edit, Trash2, CheckCircle, XCircle } from 'lucide-react'
+import { useSelectedStore } from '@/hooks/use-selected-store'
 
 interface JournalEntry {
   id: string
@@ -35,6 +36,7 @@ interface JournalEntry {
 
 export default function JournalEntriesPage() {
   const router = useRouter()
+  const selectedStoreId = useSelectedStore()
   const [entries, setEntries] = useState<JournalEntry[]>([])
   const [loading, setLoading] = useState(true)
   const [statusFilter, setStatusFilter] = useState<string>('all')
@@ -42,25 +44,38 @@ export default function JournalEntriesPage() {
   const [totalPages, setTotalPages] = useState(1)
 
   useEffect(() => {
-    fetchEntries()
-  }, [statusFilter, page])
+    if (selectedStoreId) {
+      fetchEntries()
+    }
+  }, [selectedStoreId, statusFilter, page])
 
   const fetchEntries = async () => {
+    if (!selectedStoreId) return
+
     try {
       setLoading(true)
       const params = new URLSearchParams({
         page: page.toString(),
         limit: '20',
+        storeId: selectedStoreId,
         ...(statusFilter !== 'all' && { status: statusFilter }),
       })
 
       const response = await fetch(`/api/tenant/journal-entries?${params}`)
       const data = await response.json()
 
-      setEntries(data.entries)
-      setTotalPages(data.pagination.totalPages)
+      if (response.ok) {
+        setEntries(data.entries || [])
+        setTotalPages(data.pagination?.totalPages || 1)
+      } else {
+        console.error('Error fetching journal entries:', data.error)
+        setEntries([])
+        setTotalPages(1)
+      }
     } catch (error) {
       console.error('Error fetching journal entries:', error)
+      setEntries([])
+      setTotalPages(1)
     } finally {
       setLoading(false)
     }
@@ -86,6 +101,20 @@ export default function JournalEntriesPage() {
   const calculateTotal = (lines: any[]) => {
     const total = lines.reduce((sum, line) => sum + parseFloat(line.debit.toString() || '0'), 0)
     return total.toFixed(2)
+  }
+
+  if (!selectedStoreId) {
+    return (
+      <div className="container mx-auto p-6">
+        <Card>
+          <CardContent className="pt-6">
+            <div className="text-center py-8 text-muted-foreground">
+              Please select a store to view journal entries
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    )
   }
 
   return (

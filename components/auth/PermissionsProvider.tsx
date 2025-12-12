@@ -38,11 +38,53 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
               canUpdate: false,
               canDelete: false
             },
-            'employee-management': {
+            'products': {
               canView: true,
-              canCreate: false,
-              canUpdate: false,
+              canCreate: true,
+              canUpdate: true,
+              canDelete: true
+            },
+            'inventory': {
+              canView: true,
+              canCreate: true,
+              canUpdate: true,
+              canDelete: true
+            },
+            'orders': {
+              canView: true,
+              canCreate: true,
+              canUpdate: true,
+              canDelete: true
+            },
+            'customers': {
+              canView: true,
+              canCreate: true,
+              canUpdate: true,
+              canDelete: true
+            },
+            'employees': {
+              canView: true,
+              canCreate: true,
+              canUpdate: true,
               canDelete: false
+            },
+            'suppliers': {
+              canView: true,
+              canCreate: true,
+              canUpdate: true,
+              canDelete: true
+            },
+            'bills': {
+              canView: true,
+              canCreate: true,
+              canUpdate: true,
+              canDelete: true
+            },
+            'purchase-orders': {
+              canView: true,
+              canCreate: true,
+              canUpdate: true,
+              canDelete: true
             }
           }
         }
@@ -73,6 +115,48 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
             canCreate: false,
             canUpdate: false,
             canDelete: false
+          },
+          'products': {
+            canView: true,
+            canCreate: true,
+            canUpdate: true,
+            canDelete: true
+          },
+          'inventory': {
+            canView: true,
+            canCreate: true,
+            canUpdate: true,
+            canDelete: true
+          },
+          'orders': {
+            canView: true,
+            canCreate: true,
+            canUpdate: true,
+            canDelete: true
+          },
+          'customers': {
+            canView: true,
+            canCreate: true,
+            canUpdate: true,
+            canDelete: true
+          },
+          'suppliers': {
+            canView: true,
+            canCreate: true,
+            canUpdate: true,
+            canDelete: true
+          },
+          'bills': {
+            canView: true,
+            canCreate: true,
+            canUpdate: true,
+            canDelete: true
+          },
+          'purchase-orders': {
+            canView: true,
+            canCreate: true,
+            canUpdate: true,
+            canDelete: true
           }
         }
       })

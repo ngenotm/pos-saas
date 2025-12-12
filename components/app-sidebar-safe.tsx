@@ -27,6 +27,14 @@ import {
   IconCalculator,
   IconFileText,
   IconChartBar,
+  IconTruck,
+  IconFileInvoice,
+  IconShoppingCart,
+  IconCalendarEvent,
+  IconCalendar,
+  IconFolderOpen,
+  IconCheckbox,
+  IconClipboardList,
 } from "@tabler/icons-react"
 
 import { NavDocuments } from "@/components/nav-documents"
@@ -78,12 +86,18 @@ const fallbackData = {
           url: "/dashboard/customers",
         },
         {
-          title: "Employees",
-          url: "/dashboard/employees",
-        },
-        {
           title: "Team Members",
           url: "/dashboard/members",
+        },
+      ],
+    },
+    {
+      title: "HR Management",
+      icon: IconUsersGroup,
+      items: [
+        {
+          title: "Employees",
+          url: "/dashboard/employees",
         },
         {
           title: "Attendance",
@@ -132,12 +146,78 @@ const fallbackData = {
       ],
     },
     {
+      title: "Procurement",
+      icon: IconTruck,
+      items: [
+        {
+          title: "Suppliers",
+          url: "/dashboard/suppliers",
+        },
+        {
+          title: "Purchase Orders",
+          url: "/dashboard/purchase-orders",
+        },
+        {
+          title: "Bills",
+          url: "/dashboard/bills",
+        },
+      ],
+    },
+    {
       title: "Sales & Orders",
       icon: IconReceipt,
       items: [
         {
-          title: "Orders",
+          title: "Pos Orders",
           url: "/dashboard/orders",
+        },
+        {
+          title: "Sales Orders",
+          url: "/dashboard/sales-orders",
+        },
+        {
+          title: "Invoices",
+          url: "/dashboard/invoices",
+        },
+      ],
+    },
+    {
+      title: "Appointments",
+      icon: IconCalendarEvent,
+      items: [
+        {
+          title: "Appointments",
+          url: "/dashboard/appointments",
+        },
+        {
+          title: "Services",
+          url: "/dashboard/appointment-services",
+        },
+        {
+          title: "Resources",
+          url: "/dashboard/appointment-resources",
+        },
+        {
+          title: "Settings",
+          url: "/dashboard/appointment-settings",
+        },
+      ],
+    },
+    {
+      title: "Projects",
+      icon: IconFolderOpen,
+      items: [
+        {
+          title: "All Projects",
+          url: "/dashboard/projects",
+        },
+        {
+          title: "Tasks",
+          url: "/dashboard/tasks",
+        },
+        {
+          title: "Timesheets",
+          url: "/dashboard/timesheets",
         },
       ],
     },
@@ -156,6 +236,10 @@ const fallbackData = {
         {
           title: "Journal Entry Lines",
           url: "/dashboard/accounting/journal-entries/lines",
+        },
+        {
+          title: "Account Mapping",
+          url: "/dashboard/accounting/account-mapping",
         },
         {
           title: "Financial Reports",
@@ -263,12 +347,18 @@ export function AppSidebarFallback({ user, ...props }: React.ComponentProps<type
             url: "/dashboard/customers",
           },
           {
-            title: t('navigation.employees'),
-            url: "/dashboard/employees",
-          },
-          {
             title: "Team Members",
             url: "/dashboard/members",
+          },
+        ],
+      },
+      {
+        title: "HR Management",
+        icon: IconUsersGroup,
+        items: [
+          {
+            title: t('navigation.employees'),
+            url: "/dashboard/employees",
           },
           {
             title: "Attendance",
@@ -317,12 +407,78 @@ export function AppSidebarFallback({ user, ...props }: React.ComponentProps<type
         ],
       },
       {
+        title: "Procurement",
+        icon: IconTruck,
+        items: [
+          {
+            title: "Suppliers",
+            url: "/dashboard/suppliers",
+          },
+          {
+            title: "Purchase Orders",
+            url: "/dashboard/purchase-orders",
+          },
+          {
+            title: "Bills",
+            url: "/dashboard/bills",
+          },
+        ],
+      },
+      {
         title: "Sales & Orders",
         icon: IconReceipt,
         items: [
           {
             title: t('navigation.orders'),
             url: "/dashboard/orders",
+          },
+          {
+            title: "Sales Orders",
+            url: "/dashboard/sales-orders",
+          },
+          {
+            title: "Invoices",
+            url: "/dashboard/invoices",
+          },
+        ],
+      },
+      {
+        title: "Appointments",
+        icon: IconCalendarEvent,
+        items: [
+          {
+            title: "Appointments",
+            url: "/dashboard/appointments",
+          },
+          {
+            title: "Services",
+            url: "/dashboard/appointment-services",
+          },
+          {
+            title: "Resources",
+            url: "/dashboard/appointment-resources",
+          },
+          {
+            title: "Settings",
+            url: "/dashboard/appointment-settings",
+          },
+        ],
+      },
+      {
+        title: "Projects",
+        icon: IconFolderOpen,
+        items: [
+          {
+            title: "All Projects",
+            url: "/dashboard/projects",
+          },
+          {
+            title: "Tasks",
+            url: "/dashboard/tasks",
+          },
+          {
+            title: "Timesheets",
+            url: "/dashboard/timesheets",
           },
         ],
       },
@@ -341,6 +497,10 @@ export function AppSidebarFallback({ user, ...props }: React.ComponentProps<type
           {
             title: "Journal Entry Lines",
             url: "/dashboard/accounting/journal-entries/lines",
+          },
+          {
+            title: "Account Mapping",
+            url: "/dashboard/accounting/account-mapping",
           },
           {
             title: "Financial Reports",
@@ -421,7 +581,7 @@ export function AppSidebarFallback({ user, ...props }: React.ComponentProps<type
             >
               <a href="#">
                 <IconInnerShadowTop className="size-5!" />
-                <span className="text-base font-semibold">WEHA - Saas</span>
+                <span className="text-base font-semibold">WEHA - SaaS</span>
               </a>
             </SidebarMenuButton>
           </SidebarMenuItem>
@@ -434,11 +594,11 @@ export function AppSidebarFallback({ user, ...props }: React.ComponentProps<type
       </SidebarContent>
       <SidebarFooter>
         <NavUser user={userData} />
-        {showLanguageSwitcher && (
+        {/* {showLanguageSwitcher && (
           <div className="p-2">
             <LanguageSwitcher />
           </div>
-        )}
+        )} */}
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>

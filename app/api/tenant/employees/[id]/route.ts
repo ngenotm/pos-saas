@@ -30,6 +30,15 @@ export async function GET(
 
     const employee = await tenantDb.employee.findUnique({
       where: { id: params.id },
+      include: {
+        roleRef: {
+          select: {
+            id: true,
+            name: true,
+            description: true,
+          },
+        },
+      },
     })
 
     if (!employee) {
@@ -39,7 +48,27 @@ export async function GET(
       )
     }
 
-    return NextResponse.json(employee)
+    // Fetch allowed stores if employee has any
+    let allowedStores: { id: string; name: string; city: string | null }[] = []
+    if (employee.allowedStoreIds && employee.allowedStoreIds.length > 0) {
+      allowedStores = await tenantDb.store.findMany({
+        where: {
+          id: {
+            in: employee.allowedStoreIds,
+          },
+        },
+        select: {
+          id: true,
+          name: true,
+          city: true,
+        },
+      })
+    }
+
+    return NextResponse.json({
+      ...employee,
+      allowedStores,
+    })
   } catch (error) {
     console.error('Error fetching employee:', error)
     return NextResponse.json(
@@ -73,7 +102,7 @@ export async function PUT(
     }
 
     const body = await request.json()
-    const { firstName, lastName, email, phone, role, hourlyRate, hiredAt, isActive } = body
+    const { firstName, lastName, email, phone, role, hourlyRate, hiredAt, isActive, allowedStoreIds } = body
 
     const tenantDb = await getTenantClient(session.user.id, tenantId)
 
@@ -115,6 +144,7 @@ export async function PUT(
         hourlyRate: hourlyRate !== undefined ? (hourlyRate ? parseFloat(hourlyRate) : null) : existingEmployee.hourlyRate,
         hiredAt: hiredAt !== undefined ? (hiredAt ? new Date(hiredAt) : null) : existingEmployee.hiredAt,
         isActive: isActive !== undefined ? isActive : existingEmployee.isActive,
+        allowedStoreIds: allowedStoreIds !== undefined ? allowedStoreIds : existingEmployee.allowedStoreIds,
       },
     })
 

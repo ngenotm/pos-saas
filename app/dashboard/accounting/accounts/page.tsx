@@ -23,7 +23,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Search, AlertCircle, Plus, Download, Filter, ChevronRight, ChevronDown, Edit } from 'lucide-react';
-import { AccountForm } from '@/components/accounting/account-form';
+import { AccountForm } from '@/components/tenant/accounting/account-form';
 
 interface Account {
   id: string;

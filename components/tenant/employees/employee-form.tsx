@@ -33,6 +33,7 @@ interface Employee {
   hourlyRate: number | null
   isActive: boolean
   hiredAt: string | null
+  allowedStoreIds: string[]
   createdAt: string
   updatedAt: string
 }
@@ -46,6 +47,7 @@ interface EmployeeFormData {
   hourlyRate: string
   hiredAt: string
   isActive: boolean
+  allowedStoreIds: string[]
 }
 
 interface EmployeeFormProps {
@@ -66,12 +68,21 @@ interface Role {
   description: string | null
 }
 
+interface Store {
+  id: string
+  name: string
+  city?: string | null
+  isActive: boolean
+}
+
 export function EmployeeForm({ employee, isOpen, onClose, onSuccess }: EmployeeFormProps) {
   const { t } = useLocaleContext()
   const isEditMode = !!employee
   const [submitting, setSubmitting] = useState(false)
   const [roles, setRoles] = useState<Role[]>([])
+  const [stores, setStores] = useState<Store[]>([])
   const [loadingRoles, setLoadingRoles] = useState(false)
+  const [loadingStores, setLoadingStores] = useState(false)
   const [mounted, setMounted] = useState(false)
   const [formData, setFormData] = useState<EmployeeFormData>({
     firstName: "",
@@ -82,6 +93,7 @@ export function EmployeeForm({ employee, isOpen, onClose, onSuccess }: EmployeeF
     hourlyRate: "",
     hiredAt: "",
     isActive: true,
+    allowedStoreIds: [],
   })
 
   // Handle client-side mounting
@@ -93,6 +105,9 @@ export function EmployeeForm({ employee, isOpen, onClose, onSuccess }: EmployeeF
   useEffect(() => {
     if (isOpen && roles.length === 0 && mounted) {
       fetchRoles()
+    }
+    if (isOpen && stores.length === 0 && mounted) {
+      fetchStores()
     }
   }, [isOpen, mounted])
 
@@ -124,6 +139,7 @@ export function EmployeeForm({ employee, isOpen, onClose, onSuccess }: EmployeeF
           hourlyRate: employee.hourlyRate?.toString() || "",
           hiredAt: formatDate(employee.hiredAt),
           isActive: employee.isActive,
+          allowedStoreIds: employee.allowedStoreIds || [],
         })
       } else {
         setFormData({
@@ -135,6 +151,7 @@ export function EmployeeForm({ employee, isOpen, onClose, onSuccess }: EmployeeF
           hourlyRate: "",
           hiredAt: "",
           isActive: true,
+          allowedStoreIds: [],
         })
       }
     }
@@ -185,6 +202,37 @@ export function EmployeeForm({ employee, isOpen, onClose, onSuccess }: EmployeeF
       setRoles(fallbackRoles)
     } finally {
       setLoadingRoles(false)
+    }
+  }
+
+  const fetchStores = async () => {
+    // Only fetch on client side
+    if (typeof window === 'undefined') {
+      return
+    }
+
+    try {
+      setLoadingStores(true)
+      // Get the current tenant ID
+      const tenantResponse = await fetch('/api/tenant/current')
+      if (!tenantResponse.ok) {
+        throw new Error('Could not get tenant information')
+      }
+      
+      const tenantData = await tenantResponse.json()
+      // Bypass store filtering to show ALL stores for employee management
+      const response = await fetch(`/api/tenant/stores?tenantId=${tenantData.id}&limit=100&bypassFilter=true`)
+      
+      if (response.ok) {
+        const data = await response.json()
+        const activeStores = (data.stores || []).filter((store: Store) => store.isActive)
+        setStores(activeStores)
+      }
+    } catch (error) {
+      console.error('Error fetching stores:', error)
+      toast.error(t('employees.form.errorLoadingStores') || 'Failed to load stores')
+    } finally {
+      setLoadingStores(false)
     }
   }
 
@@ -403,6 +451,177 @@ export function EmployeeForm({ employee, isOpen, onClose, onSuccess }: EmployeeF
                   setFormData({ ...formData, hiredAt: e.target.value })
                 }
               />
+            </div>
+
+            {/* Allowed Stores - Transfer List with Drag & Drop */}
+            <div className="grid gap-2">
+              <Label>
+                {t('employees.form.allowedStores') || 'Allowed Stores'}
+              </Label>
+              {loadingStores ? (
+                <div className="rounded-md border p-4 text-center">
+                  <p className="text-sm text-muted-foreground">
+                    {t('employees.form.loadingStores') || 'Loading stores...'}
+                  </p>
+                </div>
+              ) : stores.length === 0 ? (
+                <div className="rounded-md border p-4 text-center">
+                  <p className="text-sm text-muted-foreground">
+                    {t('employees.form.noStores') || 'No stores available'}
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-[1fr_auto_1fr] gap-3">
+                  {/* All Stores (Left) */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between px-3 py-2 bg-muted rounded-t-md">
+                      <span className="text-sm font-medium">
+                        {t('employees.form.allStores') || 'All Stores'}
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        {stores.length}
+                      </span>
+                    </div>
+                    <div className="rounded-md border max-h-64 overflow-y-auto">
+                      {stores.map((store) => {
+                        const isSelected = formData.allowedStoreIds.includes(store.id)
+                        return (
+                          <div
+                            key={store.id}
+                            className={`flex items-center justify-between p-3 border-b last:border-b-0 transition-colors ${
+                              isSelected 
+                                ? 'bg-primary/5 opacity-50 cursor-default' 
+                                : 'hover:bg-muted/50 cursor-pointer'
+                            }`}
+                            onClick={() => {
+                              if (!isSelected) {
+                                setFormData({
+                                  ...formData,
+                                  allowedStoreIds: [...formData.allowedStoreIds, store.id]
+                                })
+                              }
+                            }}
+                          >
+                            <div className="flex-1">
+                              <p className={`text-sm font-medium ${isSelected ? 'text-muted-foreground' : ''}`}>
+                                {store.name}
+                              </p>
+                              {store.city && (
+                                <p className="text-xs text-muted-foreground">{store.city}</p>
+                              )}
+                            </div>
+                            {isSelected ? (
+                              <span className="ml-2 text-xs px-2 py-1 rounded bg-primary/10 text-primary">
+                                ✓ Selected
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                className="ml-2 text-xs px-2 py-1 rounded hover:bg-primary/10 text-primary"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  setFormData({
+                                    ...formData,
+                                    allowedStoreIds: [...formData.allowedStoreIds, store.id]
+                                  })
+                                }}
+                              >
+                                →
+                              </button>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Transfer Buttons (Center) */}
+                  <div className="flex flex-col items-center justify-center gap-2 pt-8">
+                    <button
+                      type="button"
+                      className="p-2 rounded border hover:bg-muted transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                      onClick={() => {
+                        setFormData({ ...formData, allowedStoreIds: stores.map(s => s.id) })
+                      }}
+                      disabled={formData.allowedStoreIds.length === stores.length}
+                      title={t('employees.form.addAll') || 'Add all stores'}
+                    >
+                      <span className="text-sm">⇉</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="p-2 rounded border hover:bg-muted transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                      onClick={() => {
+                        setFormData({ ...formData, allowedStoreIds: [] })
+                      }}
+                      disabled={formData.allowedStoreIds.length === 0}
+                      title={t('employees.form.removeAll') || 'Remove all stores'}
+                    >
+                      <span className="text-sm">⇇</span>
+                    </button>
+                  </div>
+
+                  {/* Selected Stores (Right) */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between px-3 py-2 bg-primary/10 rounded-t-md">
+                      <span className="text-sm font-medium">
+                        {t('employees.form.selectedStores') || 'Selected Stores'}
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        {formData.allowedStoreIds.length}
+                      </span>
+                    </div>
+                    <div className="rounded-md border max-h-64 overflow-y-auto">
+                      {formData.allowedStoreIds.length === 0 ? (
+                        <div className="p-4 text-center text-sm text-muted-foreground">
+                          {t('employees.form.noStoresSelected') || 'No stores selected = access to all'}
+                        </div>
+                      ) : (
+                        formData.allowedStoreIds
+                          .map(id => stores.find(s => s.id === id))
+                          .filter(Boolean)
+                          .map((store) => (
+                            <div
+                              key={store!.id}
+                              className="flex items-center justify-between p-3 hover:bg-muted/50 cursor-pointer border-b last:border-b-0 transition-colors"
+                              onClick={() => {
+                                setFormData({
+                                  ...formData,
+                                  allowedStoreIds: formData.allowedStoreIds.filter(id => id !== store!.id)
+                                })
+                              }}
+                            >
+                              <button
+                                type="button"
+                                className="mr-2 text-xs px-2 py-1 rounded hover:bg-primary/10 text-primary"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  setFormData({
+                                    ...formData,
+                                    allowedStoreIds: formData.allowedStoreIds.filter(id => id !== store!.id)
+                                  })
+                                }}
+                              >
+                                ←
+                              </button>
+                              <div className="flex-1">
+                                <p className="text-sm font-medium">{store!.name}</p>
+                                {store!.city && (
+                                  <p className="text-xs text-muted-foreground">{store!.city}</p>
+                                )}
+                              </div>
+                            </div>
+                          ))
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+              <p className="text-xs text-muted-foreground">
+                {formData.allowedStoreIds.length === 0 
+                  ? (t('employees.form.allowedStoresHelp') || 'Empty selection = access to all stores')
+                  : (t('employees.form.allowedStoresSelected') || `${formData.allowedStoreIds.length} store(s) selected`)}
+              </p>
             </div>
 
             {/* Status */}

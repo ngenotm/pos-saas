@@ -122,23 +122,23 @@ export async function GET(req: Request) {
       take: limit,
     })
 
-    // Calculate stock from inventory or variant combinations
+    // Calculate stock: use database stock (maintained by transactions) or sum from variant combinations
     const productsWithStock = products.map(product => {
       let calculatedStock = 0
       
-      // If product has variant combinations, sum up their stock
+      // If product has variant combinations, sum up their stock (each variant has its own stock)
       if (product.variantCombinations && product.variantCombinations.length > 0) {
         calculatedStock = product.variantCombinations.reduce((sum, combo) => {
           return sum + (combo.stock || 0)
         }, 0)
-      } else if (Array.isArray(product.inventory)) {
-        // Otherwise, sum up inventory quantities across all stores or filtered store
-        calculatedStock = product.inventory.reduce((sum, inv) => sum + inv.quantity, 0)
+      } else {
+        // For simple products, use the stock field (maintained by inventory transactions)
+        calculatedStock = product.stock || 0
       }
       
       return {
         ...product,
-        stock: calculatedStock, // Override product.stock with inventory calculation
+        stock: calculatedStock,
       }
     })
 

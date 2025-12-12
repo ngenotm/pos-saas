@@ -33,6 +33,7 @@ import {
   Eye,
   FileText
 } from 'lucide-react';
+import { useSelectedStore } from '@/hooks/use-selected-store';
 
 interface JournalEntryLine {
   id: string;
@@ -67,6 +68,7 @@ interface Pagination {
 
 export default function JournalEntryLinesPage() {
   const router = useRouter();
+  const selectedStoreId = useSelectedStore();
   const [lines, setLines] = useState<JournalEntryLine[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -90,8 +92,11 @@ export default function JournalEntryLinesPage() {
 
   // Load journal entry lines
   useEffect(() => {
-    fetchLines();
+    if (selectedStoreId) {
+      fetchLines();
+    }
   }, [
+    selectedStoreId,
     pagination.page, 
     pagination.limit, 
     accountTypeFilter, 
@@ -103,6 +108,8 @@ export default function JournalEntryLinesPage() {
   ]);
 
   const fetchLines = async () => {
+    if (!selectedStoreId) return;
+
     try {
       setLoading(true);
       setError(null);
@@ -110,6 +117,7 @@ export default function JournalEntryLinesPage() {
       const params = new URLSearchParams();
       params.append('page', pagination.page.toString());
       params.append('limit', pagination.limit.toString());
+      params.append('storeId', selectedStoreId);
       
       if (accountTypeFilter !== 'all') params.append('accountType', accountTypeFilter);
       if (statusFilter !== 'all') params.append('status', statusFilter);
@@ -204,6 +212,18 @@ export default function JournalEntryLinesPage() {
         return <Badge variant="outline">{status}</Badge>;
     }
   };
+
+  if (!selectedStoreId) {
+    return (
+      <div className="container mx-auto py-6">
+        <Card>
+          <CardContent className="py-6">
+            <p className="text-center text-muted-foreground">Please select a store to view journal entry lines</p>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   if (loading && lines.length === 0) {
     return (

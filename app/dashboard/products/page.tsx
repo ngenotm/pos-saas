@@ -36,6 +36,7 @@ import { useRouter } from "next/navigation"
 import { useSelectedStore } from "@/hooks/use-selected-store"
 import { ModuleGuard } from "@/components/auth/ModuleGuard"
 import { PermissionGuard } from "@/components/auth/PermissionGuard"
+import { usePermissions } from "@/hooks/usePermissions"
 
 interface Product {
   id: string
@@ -83,6 +84,7 @@ interface Pagination {
 export default function ProductsPage() {
   const router = useRouter()
   const selectedStoreId = useSelectedStore()
+  const { permissions, loading: permissionsLoading, canAccessModule } = usePermissions()
   const [products, setProducts] = useState<Product[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState("")
@@ -98,29 +100,24 @@ export default function ProductsPage() {
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
   const [editingProduct, setEditingProduct] = useState<Product | null>(null)
 
-  // Helper function to get stock from inventory or variant combinations
-  const getInventoryStock = (product: Product): number => {
-    // If product has variant combinations, sum up their stock
-    if (product.variantCombinations && product.variantCombinations.length > 0) {
-      return product.variantCombinations.reduce((sum, combo) => {
-        return sum + (combo.stock || 0)
-      }, 0)
-    }
-    
-    // Otherwise, use inventory records for simple products
-    if (!product.inventory || product.inventory.length === 0) {
-      return 0
-    }
-    // Sum up all inventory quantities (will be filtered by store on API if store is selected)
-    return product.inventory.reduce((sum, inv) => sum + inv.quantity, 0)
-  }
-
   // Helper function to get stock badge variant
   const getStockBadgeVariant = (stock: number) => {
     if (stock === 0) return "destructive"
     if (stock <= 10) return "secondary"
     return "default"
   }
+
+  // Fetch current tenant (authentication already verified by layout)
+  useEffect(() => {
+    console.log("=== PERMISSIONS DEBUG ===")
+    console.log("Permissions loading:", permissionsLoading)
+    console.log("Permissions object:", permissions)
+    console.log("Can access 'products' module:", canAccessModule('products'))
+    if (permissions) {
+      console.log("Available modules:", Object.keys(permissions.permissions || {}))
+    }
+    console.log("========================")
+  }, [permissions, permissionsLoading, canAccessModule])
 
   // Fetch current tenant (authentication already verified by layout)
   useEffect(() => {
@@ -451,23 +448,16 @@ export default function ProductsPage() {
                   <TableCell className="text-right">
                     <div className="flex items-center justify-end gap-2">
                       <Badge
-                        variant={getStockBadgeVariant(getInventoryStock(product))}
+                        variant={getStockBadgeVariant(product.stock)}
                         className="cursor-help"
                         title={
                           product.variantCombinations && product.variantCombinations.length > 0
                             ? "Total stock from all variant combinations"
-                            : selectedStoreId 
-                              ? "Stock from selected store inventory" 
-                              : "Total stock from all stores"
+                            : "Current stock (maintained by inventory transactions)"
                         }
                       >
-                        {getInventoryStock(product)}
+                        {product.stock}
                       </Badge>
-                      {selectedStoreId && (
-                        <span className="text-xs text-muted-foreground">
-                          (store)
-                        </span>
-                      )}
                       {product.variantCombinations && product.variantCombinations.length > 0 && (
                         <span className="text-xs text-muted-foreground">
                           (variants)

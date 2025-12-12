@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { useRouter } from "next/navigation"
 import { useLocaleContext } from "@/components/locale-provider"
 import { Button } from "@/components/ui/button"
 import { ModuleGuard } from "@/components/auth/ModuleGuard"
@@ -43,8 +44,8 @@ import {
   IconUserPlus,
   IconKey,
   IconX,
+  IconEye,
 } from "@tabler/icons-react"
-import { EmployeeForm } from "@/components/tenant/employees"
 
 interface Employee {
   id: string
@@ -85,6 +86,7 @@ const getRoleDisplayName = (employee: any, t: any) => {
 
 export default function EmployeesPage() {  
   const { t } = useLocaleContext()
+  const router = useRouter()
   const [employees, setEmployees] = useState<Employee[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState("")
@@ -99,10 +101,6 @@ export default function EmployeesPage() {
     total: 0,
     totalPages: 0,
   })
-
-  // Employee form states
-  const [isEmployeeFormOpen, setIsEmployeeFormOpen] = useState(false)
-  const [editingEmployee, setEditingEmployee] = useState<Employee | undefined>(undefined)
 
   // Login credentials dialog
   const [showCredentials, setShowCredentials] = useState(false)
@@ -230,21 +228,19 @@ export default function EmployeesPage() {
     setPagination({ ...pagination, page: 1 })
   }
 
-  // Open dialog for new employee
-  const openCreateDialog = () => {
-    setEditingEmployee(undefined)
-    setIsEmployeeFormOpen(true)
+  // Open create page
+  const openCreatePage = () => {
+    router.push("/dashboard/employees/new")
   }
 
-  // Open dialog for editing
-  const openEditDialog = (employee: Employee) => {
-    setEditingEmployee(employee)
-    setIsEmployeeFormOpen(true)
+  // Open detail page
+  const openDetailPage = (employeeId: string) => {
+    router.push(`/dashboard/employees/${employeeId}`)
   }
 
-  // Handle employee form success
-  const handleEmployeeFormSuccess = () => {
-    fetchEmployees()
+  // Open edit page
+  const openEditPage = (employeeId: string) => {
+    router.push(`/dashboard/employees/${employeeId}/edit`)
   }
 
   // Handle delete
@@ -334,7 +330,7 @@ export default function EmployeesPage() {
   }
 
   return (
-    <ModuleGuard moduleId="employee-management">
+    <ModuleGuard moduleId="employees">
       <div className="flex-1 space-y-4 p-4 md:p-8 pt-6">
         {/* Header */}
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -349,9 +345,9 @@ export default function EmployeesPage() {
               )}
             </p>
           </div>
-          <PermissionGuard moduleId="employee-management" action="create">
+          <PermissionGuard moduleId="employees" action="create">
             <Button 
-              onClick={openCreateDialog}
+              onClick={openCreatePage}
               disabled={pagination.total >= planLimits.maxEmployees}
             >
               <IconPlus className="h-4 w-4 mr-2" />
@@ -442,7 +438,7 @@ export default function EmployeesPage() {
               <TableHead>{t('employees.tableHeaders.hourlyRate')}</TableHead>
               <TableHead>{t('employees.tableHeaders.hireDate')}</TableHead>
               <TableHead>{t('employees.tableHeaders.status')}</TableHead>
-              <PermissionGuard moduleId="employee-management" action={['update', 'delete']}>
+              <PermissionGuard moduleId="employees" action={['update', 'delete']}>
                 <TableHead className="text-right">{t('employees.tableHeaders.actions')}</TableHead>
               </PermissionGuard>
             </TableRow>
@@ -495,10 +491,10 @@ export default function EmployeesPage() {
                       {employee.isActive ? t('employees.active') : t('employees.inactive')}
                     </Badge>
                   </TableCell>
-                  <PermissionGuard moduleId="employee-management" action={['update', 'delete']}>
+                  <PermissionGuard moduleId="employees" action={['update', 'delete']}>
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-2">
-                        <PermissionGuard moduleId="employee-management" action="update">
+                        <PermissionGuard moduleId="employees" action="update">
                           {employee.userId ? (
                             <Button
                               variant="ghost"
@@ -519,17 +515,25 @@ export default function EmployeesPage() {
                             </Button>
                           )}
                         </PermissionGuard>
-                        <PermissionGuard moduleId="employee-management" action="update">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => openDetailPage(employee.id)}
+                          title={t('employees.actions.view')}
+                        >
+                          <IconEye className="h-4 w-4" />
+                        </Button>
+                        <PermissionGuard moduleId="employees" action="update">
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() => openEditDialog(employee)}
+                            onClick={() => openEditPage(employee.id)}
                             title={t('employees.actions.edit')}
                           >
                             <IconPencil className="h-4 w-4" />
                           </Button>
                         </PermissionGuard>
-                        <PermissionGuard moduleId="employee-management" action="delete">
+                        <PermissionGuard moduleId="employees" action="delete">
                           <Button
                             variant="ghost"
                             size="sm"
@@ -609,14 +613,6 @@ export default function EmployeesPage() {
           </div>
         </div>
       )}
-
-      {/* Employee Form Dialog */}
-      <EmployeeForm
-        employee={editingEmployee}
-        isOpen={isEmployeeFormOpen}
-        onClose={() => setIsEmployeeFormOpen(false)}
-        onSuccess={handleEmployeeFormSuccess}
-      />
 
       {/* Login Credentials Dialog */}
       <Dialog open={showCredentials} onOpenChange={setShowCredentials}>

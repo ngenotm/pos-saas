@@ -128,8 +128,20 @@ export async function POST(req: Request) {
     try {
       await TenantDatabaseManager.migrateTenantDatabase(tenantDatabaseUrl)
       console.log('✅ Database migrations completed')
+      
+      // Seed default accounts
+      await TenantDatabaseManager.seedDefaultAccounts(tenantDatabaseUrl)
+      console.log('✅ Default accounts seeded')
+      
+      // Seed default store
+      await TenantDatabaseManager.seedDefaultStore(tenantDatabaseUrl, tenantName)
+      console.log('✅ Default store seeded')
+      
+      // Seed appointment system
+      await TenantDatabaseManager.seedAppointmentSystem(tenantDatabaseUrl)
+      console.log('✅ Appointment system seeded')
     } catch (error: any) {
-      console.error("⚠️  Error migrating tenant database:", error.message)
+      console.error("⚠️  Error migrating/seeding tenant database:", error.message)
       // Continue - migrations can be run later
     }
 

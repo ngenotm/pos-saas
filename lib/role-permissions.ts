@@ -73,8 +73,9 @@ export const DEFAULT_MODULES = [
   { name: 'user_management', displayName: 'User Management', description: 'Employee and user management', category: 'management', sortOrder: 9 },
   { name: 'employees', displayName: 'Employees', description: 'Employee management and records', category: 'management', sortOrder: 10 },
   { name: 'financial', displayName: 'Financial', description: 'Financial management and accounting', category: 'management', sortOrder: 11 },
-  { name: 'promotions', displayName: 'Promotions', description: 'Discount and promotion management', category: 'sales', sortOrder: 12 },
-  { name: 'sync', displayName: 'Data Sync', description: 'Data synchronization', category: 'core', sortOrder: 13 }
+  { name: 'invoices', displayName: 'Invoices', description: 'Invoice and billing management', category: 'sales', sortOrder: 12 },
+  { name: 'promotions', displayName: 'Promotions', description: 'Discount and promotion management', category: 'sales', sortOrder: 13 },
+  { name: 'sync', displayName: 'Data Sync', description: 'Data synchronization', category: 'core', sortOrder: 14 }
 ] as const
 
 /**

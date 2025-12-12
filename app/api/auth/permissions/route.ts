@@ -104,17 +104,90 @@ export async function GET(request: NextRequest) {
     } else {
       // If no role is assigned, provide basic view permissions for essential modules
       // This prevents the UI from completely breaking for users without roles
-      permissions['employee-management'] = {
-        canView: true,
-        canCreate: true,
-        canUpdate: true,
-        canDelete: false
-      }
+      console.warn('No role assigned to employee, using fallback permissions')
       permissions['dashboard'] = {
         canView: true,
         canCreate: false,
         canUpdate: false,
         canDelete: false
+      }
+      permissions['products'] = {
+        canView: true,
+        canCreate: true,
+        canUpdate: true,
+        canDelete: true
+      }
+      permissions['inventory'] = {
+        canView: true,
+        canCreate: true,
+        canUpdate: true,
+        canDelete: true
+      }
+      permissions['orders'] = {
+        canView: true,
+        canCreate: true,
+        canUpdate: true,
+        canDelete: true
+      }
+      permissions['customers'] = {
+        canView: true,
+        canCreate: true,
+        canUpdate: true,
+        canDelete: true
+      }
+      permissions['suppliers'] = {
+        canView: true,
+        canCreate: true,
+        canUpdate: true,
+        canDelete: false
+      }
+      permissions['reports'] = {
+        canView: true,
+        canCreate: false,
+        canUpdate: false,
+        canDelete: false
+      }
+      permissions['settings'] = {
+        canView: true,
+        canCreate: false,
+        canUpdate: false,
+        canDelete: false
+      }
+      permissions['user_management'] = {
+        canView: true,
+        canCreate: false,
+        canUpdate: false,
+        canDelete: false
+      }
+      permissions['employees'] = {
+        canView: true,
+        canCreate: true,
+        canUpdate: true,
+        canDelete: false
+      }
+      permissions['financial'] = {
+        canView: true,
+        canCreate: true,
+        canUpdate: true,
+        canDelete: false
+      }
+      permissions['promotions'] = {
+        canView: true,
+        canCreate: true,
+        canUpdate: true,
+        canDelete: true
+      }
+      permissions['sync'] = {
+        canView: true,
+        canCreate: false,
+        canUpdate: false,
+        canDelete: false
+      }
+      permissions['invoices'] = {
+        canView: true,
+        canCreate: true,
+        canUpdate: true,
+        canDelete: true
       }
     }
 

@@ -120,3 +120,262 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* Print Styles for Invoice */
+@media print {
+  /* Hide non-printable elements */
+  .print\:hidden {
+    display: none !important;
+  }
+
+  /* Remove background colors and shadows for print */
+  body, * {
+    background: white !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Ensure text is black for readability */
+  body {
+    color: #000 !important;
+  }
+
+  /* Default print styles (A4) */
+  @page {
+    size: A4 portrait;
+    margin: 15mm;
+  }
+
+  body {
+    font-size: 11pt;
+    line-height: 1.4;
+  }
+
+  /* Professional typography */
+  h1, h2, h3, h4, h5, h6 {
+    color: #000 !important;
+    page-break-after: avoid;
+  }
+
+  /* Invoice header styling */
+  h1 {
+    font-size: 24pt;
+    letter-spacing: 2px;
+    margin-bottom: 8pt;
+  }
+
+  h3 {
+    font-size: 11pt;
+    font-weight: 600;
+    margin-bottom: 6pt;
+  }
+
+  /* A5 Paper Format */
+  body[data-print-format="a5"] {
+    font-size: 9pt;
+    line-height: 1.3;
+  }
+
+  body[data-print-format="a5"] h1 {
+    font-size: 18pt;
+  }
+
+  body[data-print-format="a5"] h3 {
+    font-size: 10pt;
+  }
+
+  /* Thermal Receipt Format (80mm) */
+  body[data-print-format="thermal"] {
+    font-size: 8pt;
+    line-height: 1.2;
+  }
+
+  body[data-print-format="thermal"] h1 {
+    font-size: 14pt;
+    text-align: center;
+  }
+
+  body[data-print-format="thermal"] h3 {
+    font-size: 9pt;
+  }
+
+  body[data-print-format="thermal"] .invoice-container {
+    max-width: 70mm;
+    margin: 0 auto;
+  }
+
+  body[data-print-format="thermal"] table {
+    font-size: 7pt;
+  }
+
+  /* Make cards clean and borderless for print */
+  .card, [class*="card"] {
+    border: none !important;
+    box-shadow: none !important;
+    background: white !important;
+  }
+
+  /* Clean table styling */
+  table {
+    page-break-inside: auto;
+    border-collapse: collapse;
+    width: 100%;
+    margin: 10pt 0;
+  }
+
+  thead {
+    display: table-header-group;
+    background: #f5f5f5 !important;
+  }
+
+  th {
+    background: #f5f5f5 !important;
+    color: #000 !important;
+    font-weight: 600;
+    padding: 8pt 6pt !important;
+    border-bottom: 2pt solid #333 !important;
+    text-align: left;
+  }
+
+  td {
+    padding: 6pt !important;
+    border-bottom: 0.5pt solid #ddd !important;
+    color: #000 !important;
+  }
+
+  tr {
+    page-break-inside: avoid;
+    page-break-after: auto;
+  }
+
+  /* Last row no border */
+  tbody tr:last-child td {
+    border-bottom: 2pt solid #333 !important;
+  }
+
+  /* Thermal receipt table styling */
+  body[data-print-format="thermal"] th,
+  body[data-print-format="thermal"] td {
+    padding: 3pt 2pt !important;
+  }
+
+  /* Separator lines */
+  hr, [class*="separator"] {
+    border: none !important;
+    border-top: 1pt solid #333 !important;
+    margin: 8pt 0 !important;
+    opacity: 1 !important;
+  }
+
+  /* Badge styling for print */
+  [class*="badge"] {
+    border: 1pt solid #333 !important;
+    padding: 2pt 6pt !important;
+    display: inline-block !important;
+    font-size: 8pt !important;
+    font-weight: 600 !important;
+    background: white !important;
+    color: #000 !important;
+  }
+
+  /* Avoid breaking sections */
+  .invoice-section {
+    page-break-inside: avoid;
+  }
+
+  /* Totals section styling */
+  .totals-section {
+    margin-top: 15pt;
+    page-break-inside: avoid;
+  }
+
+  /* Professional spacing */
+  .mb-8, .my-8 {
+    margin-bottom: 12pt !important;
+  }
+
+  .mb-6, .my-6 {
+    margin-bottom: 10pt !important;
+  }
+
+  .mb-4 {
+    margin-bottom: 8pt !important;
+  }
+
+  .mb-2 {
+    margin-bottom: 4pt !important;
+  }
+
+  /* Text colors for print */
+  .text-muted-foreground {
+    color: #666 !important;
+  }
+
+  .font-semibold, .font-bold {
+    font-weight: 600 !important;
+    color: #000 !important;
+  }
+
+  .font-medium {
+    font-weight: 500 !important;
+    color: #000 !important;
+  }
+
+  /* Amount styling */
+  .text-orange-600, .text-red-600, .text-green-600 {
+    color: #000 !important;
+    font-weight: 600 !important;
+  }
+
+  /* Grid layout for print */
+  .grid {
+    display: grid !important;
+  }
+
+  /* Clean padding */
+  .p-8 {
+    padding: 0 !important;
+  }
+
+  .p-4 {
+    padding: 0 !important;
+  }
+
+  /* Header section */
+  .invoice-header {
+    margin-bottom: 15pt;
+    page-break-after: avoid;
+  }
+
+  /* Footer text */
+  .text-sm {
+    font-size: 9pt;
+  }
+
+  .text-lg {
+    font-size: 12pt;
+  }
+
+  /* Remove any box shadows */
+  * {
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  /* Professional borders for sections */
+  .border-section {
+    border: 1pt solid #ddd !important;
+    padding: 10pt !important;
+  }
+
+  /* Ensure proper contrast */
+  a {
+    color: #000 !important;
+    text-decoration: none !important;
+  }
+
+  /* Clean button appearance if any slip through */
+  button {
+    display: none !important;
+  }
+}

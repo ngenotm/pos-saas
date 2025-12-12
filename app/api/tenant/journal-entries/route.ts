@@ -22,6 +22,7 @@ export async function GET(request: NextRequest) {
 
     // Get query parameters for filtering
     const searchParams = request.nextUrl.searchParams
+    const storeId = searchParams.get('storeId')
     const status = searchParams.get('status')
     const startDate = searchParams.get('startDate')
     const endDate = searchParams.get('endDate')
@@ -31,6 +32,12 @@ export async function GET(request: NextRequest) {
 
     // Build filter
     const where: any = {}
+    
+    // Filter by storeId (required)
+    if (storeId) {
+      where.storeId = storeId
+    }
+    
     if (status) {
       where.status = status
     }
@@ -117,7 +124,15 @@ export async function POST(request: NextRequest) {
     const tenantPrisma = await getTenantClient(session.user.id, tenantId)
 
     const body = await request.json()
-    const { date, description, reference, lines } = body
+    const { storeId, date, description, reference, lines } = body
+
+    // Validate storeId
+    if (!storeId) {
+      return NextResponse.json(
+        { error: 'Store ID is required' },
+        { status: 400 }
+      )
+    }
 
     // Get employee record for current user
     const employee = await tenantPrisma.employee.findUnique({
@@ -151,6 +166,7 @@ export async function POST(request: NextRequest) {
     // Create journal entry
     const entry = await tenantPrisma.journalEntry.create({
       data: {
+        storeId,
         entryNumber,
         date: entryData.date,
         description,
@@ -159,6 +175,7 @@ export async function POST(request: NextRequest) {
         createdById: employee.id,
         lineItems: {
           create: lines.map((line: any, index: number) => ({
+            storeId,
             accountId: line.accountId,
             description: line.description || null,
             debit: parseFloat(line.debit) || 0,

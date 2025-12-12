@@ -17,7 +17,7 @@ const globalForPrisma = globalThis as unknown as {
 }
 
 // Get database URL from environment
-const databaseUrl = process.env.MAIN_DATABASE_URL
+const databaseUrl = process.env.MAIN_DATABASE_URL?.replace(/^["']|["']$/g, '') // Remove surrounding quotes
 
 if (!databaseUrl) {
   throw new Error('MAIN_DATABASE_URL environment variable is not set')

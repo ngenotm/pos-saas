@@ -35,6 +35,10 @@ import {
   IconShield,
   IconBoxMultiple,
   IconLock,
+  IconCalendar,
+  IconFolderOpen,
+  IconCheckbox,
+  IconClipboardList,
 } from "@tabler/icons-react"
 import { useLocaleContext } from './locale-provider'
 
@@ -151,10 +155,60 @@ const data = {
       moduleId: "inventory-management"
     },
     {
-      title: "Orders",
+      title: "Pos Orders",
       url: "/dashboard/orders",
       icon: IconReceipt,
       moduleId: "order-management"
+    },
+    {
+      title: "Appointments",
+      url: "/dashboard/appointments",
+      icon: IconCalendar,
+      moduleId: "appointments",
+      items: [
+        {
+          title: "All Appointments",
+          url: "/dashboard/appointments",
+        },
+        {
+          title: "Services",
+          url: "/dashboard/appointment-services",
+        },
+        {
+          title: "Resources",
+          url: "/dashboard/appointment-resources",
+        },
+        {
+          title: "Settings",
+          url: "/dashboard/appointment-settings",
+        },
+      ],
+    },
+    {
+      title: "Projects",
+      url: "/dashboard/projects",
+      icon: IconFolderOpen,
+      moduleId: "project-management",
+      items: [
+        {
+          title: "All Projects",
+          url: "/dashboard/projects",
+        },
+        {
+          title: "Tasks",
+          url: "/dashboard/tasks",
+        },
+        {
+          title: "Timesheets",
+          url: "/dashboard/timesheets",
+        },
+      ],
+    },
+    {
+      title: "Invoices",
+      url: "/dashboard/invoices",
+      icon: IconFileDescription,
+      moduleId: "financial"
     },
     {
       title: "POS Devices",
@@ -377,6 +431,25 @@ export function AppSidebar({ user, ...props }: React.ComponentProps<typeof Sideb
       icon: IconReceipt,
     },
     {
+      title: "Projects",
+      url: "/dashboard/projects",
+      icon: IconFolderOpen,
+      items: [
+        {
+          title: "All Projects",
+          url: "/dashboard/projects",
+        },
+        {
+          title: "Tasks",
+          url: "/dashboard/tasks",
+        },
+        {
+          title: "Timesheets",
+          url: "/dashboard/timesheets",
+        },
+      ],
+    },
+    {
       title: "POS Devices",
       url: "/dashboard/pos-devices",
       icon: IconDeviceDesktop,
@@ -409,7 +482,7 @@ export function AppSidebar({ user, ...props }: React.ComponentProps<typeof Sideb
             >
               <a href="#">
                 <IconInnerShadowTop className="size-5!" />
-                <span className="text-base font-semibold">WEHA - Saas</span>
+                <span className="text-base font-semibold">WEHA - SaaS</span>
               </a>
             </SidebarMenuButton>
           </SidebarMenuItem>

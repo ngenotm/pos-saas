@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/dialog"
 import { Badge } from "@/components/ui/badge"
 import { toast } from "sonner"
+import { Loader2 } from "lucide-react"
 import { 
   IconPlus, 
   IconSearch, 
@@ -253,15 +254,40 @@ export default function StoresPage() {
   return (
     <div className="flex-1 space-y-4 p-4 md:p-8 pt-6">
       {!tenantId ? (
-        <div className="flex items-center justify-center h-[60vh]">
-          <div className="text-center space-y-4">
-            <div className="text-lg font-medium">Loading information...</div>
-            {/* <p className="text-sm text-muted-foreground">
-              Please wait while we set up your workspace
-            </p>
-            <p className="text-xs text-muted-foreground">
-              Check the browser console (F12) for more details
-            </p> */}
+        <div className="space-y-6">
+          {/* Header Skeleton */}
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-3xl font-bold tracking-tight">Stores</h2>
+              <div className="h-4 w-64 bg-muted rounded animate-pulse mt-2" />
+            </div>
+            <div className="h-10 w-40 bg-muted rounded animate-pulse" />
+          </div>
+
+          {/* Search Bar Skeleton */}
+          <div className="flex items-center gap-2">
+            <div className="flex-1 h-10 bg-muted rounded animate-pulse" />
+            <div className="h-10 w-24 bg-muted rounded animate-pulse" />
+          </div>
+
+          {/* Table Skeleton */}
+          <div className="border rounded-lg">
+            <div className="p-4 space-y-4">
+              {/* Table Header */}
+              <div className="grid grid-cols-6 gap-4 pb-2 border-b">
+                {[1, 2, 3, 4, 5, 6].map((i) => (
+                  <div key={i} className="h-4 bg-muted rounded animate-pulse" />
+                ))}
+              </div>
+              {/* Table Rows */}
+              {[1, 2, 3, 4, 5].map((i) => (
+                <div key={i} className="grid grid-cols-6 gap-4 py-3">
+                  {[1, 2, 3, 4, 5, 6].map((j) => (
+                    <div key={j} className="h-4 bg-muted rounded animate-pulse" />
+                  ))}
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       ) : (
@@ -460,11 +486,33 @@ export default function StoresPage() {
               </TableHeader>
               <TableBody>
                 {loading ? (
-                  <TableRow>
-                    <TableCell colSpan={6} className="text-center py-8">
-                      Loading...
-                    </TableCell>
-                  </TableRow>
+                  <>
+                    {[1, 2, 3, 4, 5].map((i) => (
+                      <TableRow key={i}>
+                        <TableCell>
+                          <div className="h-4 w-32 bg-muted rounded animate-pulse" />
+                        </TableCell>
+                        <TableCell>
+                          <div className="h-4 w-40 bg-muted rounded animate-pulse" />
+                        </TableCell>
+                        <TableCell>
+                          <div className="h-4 w-36 bg-muted rounded animate-pulse" />
+                        </TableCell>
+                        <TableCell>
+                          <div className="h-4 w-16 bg-muted rounded animate-pulse" />
+                        </TableCell>
+                        <TableCell>
+                          <div className="h-6 w-20 bg-muted rounded-full animate-pulse" />
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex justify-end gap-2">
+                            <div className="h-8 w-8 bg-muted rounded animate-pulse" />
+                            <div className="h-8 w-8 bg-muted rounded animate-pulse" />
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </>
                 ) : stores.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={6} className="text-center py-8">
