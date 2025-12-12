@@ -3133,7 +3133,7 @@ model InventoryBatch {
   costPerUnit     Decimal?  @db.Decimal(10, 2)
   
   // Supplier (optional - for future supplier management feature)
-  supplierReference String? // Supplier name or reference (not a foreign key)
+  supplierName    String? // Supplier name or identifier (text field, not a foreign key)
   
   notes           String?
   createdAt       DateTime  @default(now())
