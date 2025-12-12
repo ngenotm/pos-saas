@@ -91,7 +91,7 @@ export default function GiftCardsPage() {
   const [isDetailsDialogOpen, setIsDetailsDialogOpen] = useState(false)
 
   // Form state
-  const [formData, setFormData] = useState({
+  const INITIAL_FORM_DATA = {
     recipientName: "",
     recipientEmail: "",
     senderName: "",
@@ -99,7 +99,9 @@ export default function GiftCardsPage() {
     expiryDate: "",
     message: "",
     notes: "",
-  })
+  }
+
+  const [formData, setFormData] = useState(INITIAL_FORM_DATA)
 
   // Fetch current tenant
   useEffect(() => {
@@ -203,15 +205,7 @@ export default function GiftCardsPage() {
         toast.success(editingGiftCard ? "Gift card updated" : "Gift card created")
         setIsCreateDialogOpen(false)
         setEditingGiftCard(null)
-        setFormData({
-          recipientName: "",
-          recipientEmail: "",
-          senderName: "",
-          initialBalance: "",
-          expiryDate: "",
-          message: "",
-          notes: "",
-        })
+        setFormData(INITIAL_FORM_DATA)
         fetchGiftCards(pagination.page)
       } else {
         const data = await response.json()
@@ -324,15 +318,7 @@ export default function GiftCardsPage() {
                 setIsCreateDialogOpen(open)
                 if (!open) {
                   setEditingGiftCard(null)
-                  setFormData({
-                    recipientName: "",
-                    recipientEmail: "",
-                    senderName: "",
-                    initialBalance: "",
-                    expiryDate: "",
-                    message: "",
-                    notes: "",
-                  })
+                  setFormData(INITIAL_FORM_DATA)
                 }
               }}
             >
@@ -466,7 +452,7 @@ export default function GiftCardsPage() {
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value=" ">All Status</SelectItem>
+                <SelectItem value="">All Status</SelectItem>
                 <SelectItem value="ACTIVE">Active</SelectItem>
                 <SelectItem value="INACTIVE">Inactive</SelectItem>
                 <SelectItem value="EXPIRED">Expired</SelectItem>

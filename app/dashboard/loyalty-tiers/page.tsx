@@ -33,10 +33,13 @@ export default function LoyaltyTiersPage() {
   const [pagination, setPagination] = useState({ page: 1, limit: 10, total: 0, totalPages: 0 })
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false)
   const [editingTier, setEditingTier] = useState<LoyaltyTier | null>(null)
-  const [formData, setFormData] = useState({
+  
+  const INITIAL_FORM_DATA = {
     name: "", description: "", minPoints: "", minSpent: "", minVisits: "",
     pointsMultiplier: "1.0", discountPercent: "0", color: "#000000", sortOrder: "0", isActive: true,
-  })
+  }
+  
+  const [formData, setFormData] = useState(INITIAL_FORM_DATA)
 
   useEffect(() => {
     const fetchTenant = async () => {
@@ -108,7 +111,7 @@ export default function LoyaltyTiersPage() {
         toast.success(editingTier ? "Tier updated" : "Tier created")
         setIsCreateDialogOpen(false)
         setEditingTier(null)
-        setFormData({ name: "", description: "", minPoints: "", minSpent: "", minVisits: "", pointsMultiplier: "1.0", discountPercent: "0", color: "#000000", sortOrder: "0", isActive: true })
+        setFormData(INITIAL_FORM_DATA)
         fetchTiers(pagination.page)
       } else {
         const data = await response.json()
@@ -161,7 +164,16 @@ export default function LoyaltyTiersPage() {
                 {pagination.total > 0 && <span className="ml-2">({pagination.total} total tiers)</span>}
               </p>
             </div>
-            <Dialog open={isCreateDialogOpen} onOpenChange={(open) => { setIsCreateDialogOpen(open); if (!open) { setEditingTier(null); setFormData({ name: "", description: "", minPoints: "", minSpent: "", minVisits: "", pointsMultiplier: "1.0", discountPercent: "0", color: "#000000", sortOrder: "0", isActive: true }) }}}>
+            <Dialog 
+              open={isCreateDialogOpen} 
+              onOpenChange={(open) => { 
+                setIsCreateDialogOpen(open); 
+                if (!open) { 
+                  setEditingTier(null); 
+                  setFormData(INITIAL_FORM_DATA) 
+                }
+              }}
+            >
               <DialogTrigger asChild>
                 <Button disabled={!tenantId}>
                   <IconPlus className="mr-2 h-4 w-4" />Add Tier

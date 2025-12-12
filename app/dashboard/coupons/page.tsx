@@ -89,7 +89,7 @@ export default function CouponsPage() {
   const [isDetailsDialogOpen, setIsDetailsDialogOpen] = useState(false)
 
   // Form state
-  const [formData, setFormData] = useState({
+  const INITIAL_FORM_DATA = {
     code: "",
     name: "",
     description: "",
@@ -103,7 +103,9 @@ export default function CouponsPage() {
     endDate: "",
     isActive: true,
     notes: "",
-  })
+  }
+
+  const [formData, setFormData] = useState(INITIAL_FORM_DATA)
 
   // Fetch current tenant
   useEffect(() => {
@@ -214,21 +216,7 @@ export default function CouponsPage() {
         toast.success(editingCoupon ? "Coupon updated" : "Coupon created")
         setIsCreateDialogOpen(false)
         setEditingCoupon(null)
-        setFormData({
-          code: "",
-          name: "",
-          description: "",
-          couponType: "PERCENTAGE",
-          discountValue: "",
-          minPurchaseAmount: "",
-          maxDiscountAmount: "",
-          maxUses: "",
-          maxUsesPerCustomer: "",
-          startDate: "",
-          endDate: "",
-          isActive: true,
-          notes: "",
-        })
+        setFormData(INITIAL_FORM_DATA)
         fetchCoupons(pagination.page)
       } else {
         const data = await response.json()
@@ -353,21 +341,7 @@ export default function CouponsPage() {
                 setIsCreateDialogOpen(open)
                 if (!open) {
                   setEditingCoupon(null)
-                  setFormData({
-                    code: "",
-                    name: "",
-                    description: "",
-                    couponType: "PERCENTAGE",
-                    discountValue: "",
-                    minPurchaseAmount: "",
-                    maxDiscountAmount: "",
-                    maxUses: "",
-                    maxUsesPerCustomer: "",
-                    startDate: "",
-                    endDate: "",
-                    isActive: true,
-                    notes: "",
-                  })
+                  setFormData(INITIAL_FORM_DATA)
                 }
               }}
             >
@@ -585,7 +559,7 @@ export default function CouponsPage() {
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value=" ">All Status</SelectItem>
+                <SelectItem value="">All Status</SelectItem>
                 <SelectItem value="active">Active</SelectItem>
                 <SelectItem value="inactive">Inactive</SelectItem>
                 <SelectItem value="expired">Expired</SelectItem>
