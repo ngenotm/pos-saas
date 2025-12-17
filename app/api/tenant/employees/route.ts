@@ -63,14 +63,38 @@ export async function GET(request: NextRequest) {
     // Get employees with pagination
     const employees = await tenantDb.employee.findMany({
       where,
-      include: {
+      select: {
+        id: true,
+        userId: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        phone: true,
+        roleId: true,
+        role: true,
+        hourlyRate: true,
+        isActive: true,
+        hiredAt: true,
+        allowedStoreIds: true,
+        createdAt: true,
+        updatedAt: true,
+        // POS fields (added after migration)
+        pin: true,
+        pinAttempts: true,
+        pinLockedUntil: true,
+        canProcessRefunds: true,
+        canApplyDiscounts: true,
+        canOpenCashDrawer: true,
+        canVoidOrders: true,
+        canAccessReports: true,
+        maxDiscountPercent: true,
         roleRef: {
           select: {
             id: true,
             name: true,
-            description: true
-          }
-        }
+            description: true,
+          },
+        },
       },
       orderBy: { createdAt: 'desc' },
       skip: (page - 1) * limit,

@@ -183,6 +183,14 @@ export class TenantDatabaseManager {
         END $$;
       `)
 
+      await pool.query(`
+        DO $$ BEGIN
+          CREATE TYPE "OrderType" AS ENUM ('WALK_IN', 'TAKEAWAY', 'DELIVERY', 'DINE_IN', 'RESERVATION', 'WHOLESALE');
+        EXCEPTION
+          WHEN duplicate_object THEN null;
+        END $$;
+      `)
+
       // Create payment_methods table
       await pool.query(`
         CREATE TABLE IF NOT EXISTS payment_methods (
@@ -539,8 +547,16 @@ export class TenantDatabaseManager {
           "zipCode" TEXT,
           country TEXT,
           "loyaltyPoints" INTEGER NOT NULL DEFAULT 0,
+          "loyaltyTierId" TEXT,
           "totalSpent" DECIMAL(10, 2) NOT NULL DEFAULT 0,
           "visitCount" INTEGER NOT NULL DEFAULT 0,
+          "lastVisitDate" TIMESTAMP(3),
+          "customerType" TEXT NOT NULL DEFAULT 'RETAIL',
+          tags TEXT[] DEFAULT '{}',
+          "creditLimit" DECIMAL(10, 2),
+          "paymentTerms" INTEGER DEFAULT 0,
+          "accountBalance" DECIMAL(10, 2) NOT NULL DEFAULT 0,
+          birthday TIMESTAMP(3),
           notes TEXT,
           "isActive" BOOLEAN NOT NULL DEFAULT true,
           "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -626,6 +642,17 @@ export class TenantDatabaseManager {
           "hourlyRate" DECIMAL(10, 2),
           "isActive" BOOLEAN NOT NULL DEFAULT true,
           "hiredAt" TIMESTAMP(3),
+          "allowedStoreIds" TEXT[] DEFAULT '{}',
+          pin TEXT,
+          "pinSalt" TEXT,
+          "pinAttempts" INTEGER NOT NULL DEFAULT 0,
+          "pinLockedUntil" TIMESTAMP(3),
+          "canProcessRefunds" BOOLEAN NOT NULL DEFAULT false,
+          "canApplyDiscounts" BOOLEAN NOT NULL DEFAULT true,
+          "canOpenCashDrawer" BOOLEAN NOT NULL DEFAULT true,
+          "canVoidOrders" BOOLEAN NOT NULL DEFAULT false,
+          "canAccessReports" BOOLEAN NOT NULL DEFAULT false,
+          "maxDiscountPercent" DECIMAL(5, 2),
           "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
@@ -643,14 +670,47 @@ export class TenantDatabaseManager {
           "deviceType" TEXT,
           "macAddress" TEXT,
           "ipAddress" TEXT,
+          "apiKey" TEXT UNIQUE,
+          "apiKeyHash" TEXT,
           "allowedUserIds" TEXT[] DEFAULT '{}',
+          "allowDiscounts" BOOLEAN NOT NULL DEFAULT true,
+          "maxDiscountPercent" DECIMAL(5, 2),
+          "requireManagerForDiscount" BOOLEAN NOT NULL DEFAULT false,
+          "requireCustomerForOrders" BOOLEAN NOT NULL DEFAULT false,
+          "autoLogoutMinutes" INTEGER NOT NULL DEFAULT 30,
+          "printReceiptAutomatically" BOOLEAN NOT NULL DEFAULT true,
+          "printKitchenTicket" BOOLEAN NOT NULL DEFAULT false,
+          "allowRefunds" BOOLEAN NOT NULL DEFAULT true,
+          "requireManagerForRefund" BOOLEAN NOT NULL DEFAULT true,
+          "allowCashDrawerOpen" BOOLEAN NOT NULL DEFAULT true,
+          "requireManagerForCashDrawer" BOOLEAN NOT NULL DEFAULT true,
+          "allowSuspendOrder" BOOLEAN NOT NULL DEFAULT true,
+          "allowTips" BOOLEAN NOT NULL DEFAULT true,
+          "suggestedTipPercents" TEXT,
+          "enableOfflineMode" BOOLEAN NOT NULL DEFAULT true,
+          "syncIntervalMinutes" INTEGER NOT NULL DEFAULT 5,
           "allowPayment" BOOLEAN NOT NULL DEFAULT true,
           "allowRefund" BOOLEAN NOT NULL DEFAULT false,
           "allowDiscount" BOOLEAN NOT NULL DEFAULT true,
           "allowVoid" BOOLEAN NOT NULL DEFAULT false,
           "requirePin" BOOLEAN NOT NULL DEFAULT false,
           pin TEXT,
+          "receiptLogoUrl" TEXT,
+          "receiptHeaderText" TEXT,
+          "receiptFooterText" TEXT,
+          "receiptShowTaxBreakdown" BOOLEAN NOT NULL DEFAULT true,
+          "receiptShowEmployeeName" BOOLEAN NOT NULL DEFAULT true,
+          "printerType" TEXT,
+          "printerConnectionType" TEXT,
+          "printerIpAddress" TEXT,
+          "cashDrawerEnabled" BOOLEAN NOT NULL DEFAULT true,
+          "barcodeReaderEnabled" BOOLEAN NOT NULL DEFAULT true,
+          "cardReaderEnabled" BOOLEAN NOT NULL DEFAULT true,
+          "cardReaderType" TEXT,
           "isActive" BOOLEAN NOT NULL DEFAULT true,
+          "isOnline" BOOLEAN NOT NULL DEFAULT false,
+          "lastSyncAt" TIMESTAMP(3),
+          "lastHeartbeatAt" TIMESTAMP(3),
           "lastActiveAt" TIMESTAMP(3),
           notes TEXT,
           "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -668,7 +728,19 @@ export class TenantDatabaseManager {
       `)
 
       await pool.query(`
+        CREATE INDEX IF NOT EXISTS "pos_devices_apiKey_idx" ON pos_devices("apiKey")
+      `)
+
+      await pool.query(`
         CREATE INDEX IF NOT EXISTS "pos_devices_isActive_idx" ON pos_devices("isActive")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "pos_devices_isOnline_idx" ON pos_devices("isOnline")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "pos_devices_lastSyncAt_idx" ON pos_devices("lastSyncAt")
       `)
 
       // Create orders table
@@ -680,6 +752,12 @@ export class TenantDatabaseManager {
           "employeeId" TEXT,
           "posDeviceId" TEXT,
           "orderNumber" TEXT UNIQUE NOT NULL,
+          "orderType" "OrderType" NOT NULL DEFAULT 'WALK_IN',
+          "tableNumber" TEXT,
+          "guestCount" INTEGER,
+          "deliveryAddress" TEXT,
+          "deliveryFee" DECIMAL(10, 2) DEFAULT 0,
+          "deliveryOrderId" TEXT,
           subtotal DECIMAL(10, 2) NOT NULL,
           tax DECIMAL(10, 2) NOT NULL,
           discount DECIMAL(10, 2) NOT NULL DEFAULT 0,
@@ -690,6 +768,11 @@ export class TenantDatabaseManager {
           "fulfillmentStatus" "FulfillmentStatus" NOT NULL DEFAULT 'PENDING',
           "isRefund" BOOLEAN NOT NULL DEFAULT false,
           "originalOrderId" TEXT,
+          "isSuspended" BOOLEAN NOT NULL DEFAULT false,
+          "suspendedAt" TIMESTAMP(3),
+          "suspendedBy" TEXT,
+          "appliedCouponCode" TEXT,
+          "appliedGiftCardNumber" TEXT,
           notes TEXT,
           "createdBy" TEXT,
           "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -722,10 +805,20 @@ export class TenantDatabaseManager {
       `)
 
       await pool.query(`
+        CREATE INDEX IF NOT EXISTS "orders_orderType_idx" ON orders("orderType")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "orders_isSuspended_idx" ON orders("isSuspended")
+      `)
+
+      await pool.query(`
         CREATE INDEX IF NOT EXISTS "orders_createdAt_idx" ON orders("createdAt")
       `)
 
-      // Note: Index for originalOrderId is created later after ALTER TABLE adds the column
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "orders_originalOrderId_idx" ON orders("originalOrderId")
+      `)
 
       // Create order_items table
       await pool.query(`
@@ -735,11 +828,16 @@ export class TenantDatabaseManager {
           "productId" TEXT NOT NULL,
           "variantCombinationId" TEXT,
           quantity INTEGER NOT NULL,
+          "unitType" TEXT DEFAULT 'piece',
           price DECIMAL(10, 2) NOT NULL,
           tax DECIMAL(10, 2) NOT NULL DEFAULT 0,
           discount DECIMAL(10, 2) NOT NULL DEFAULT 0,
           subtotal DECIMAL(10, 2) NOT NULL,
           "refundedQty" INTEGER NOT NULL DEFAULT 0,
+          modifiers TEXT,
+          "specialInstructions" TEXT,
+          "batchNumber" TEXT,
+          "serialNumber" TEXT,
           notes TEXT,
           "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "order_items_orderId_fkey" FOREIGN KEY ("orderId") REFERENCES orders(id) ON DELETE CASCADE,
@@ -990,6 +1088,417 @@ export class TenantDatabaseManager {
       // Create index for roleId in employees if it doesn't exist
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "employees_roleId_idx" ON employees("roleId")
+      `)
+
+      // Add allowedStoreIds column to employees table if it doesn't exist
+      await pool.query(`
+        DO $$ BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'employees' AND column_name = 'allowedStoreIds'
+          ) THEN
+            ALTER TABLE employees ADD COLUMN "allowedStoreIds" TEXT[] DEFAULT '{}';
+          END IF;
+        END $$;
+      `)
+
+      // Add PIN authentication columns to employees table if they don't exist
+      await pool.query(`
+        DO $$ BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'employees' AND column_name = 'pin'
+          ) THEN
+            ALTER TABLE employees ADD COLUMN pin TEXT;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'employees' AND column_name = 'pinSalt'
+          ) THEN
+            ALTER TABLE employees ADD COLUMN "pinSalt" TEXT;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'employees' AND column_name = 'pinAttempts'
+          ) THEN
+            ALTER TABLE employees ADD COLUMN "pinAttempts" INTEGER NOT NULL DEFAULT 0;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'employees' AND column_name = 'pinLockedUntil'
+          ) THEN
+            ALTER TABLE employees ADD COLUMN "pinLockedUntil" TIMESTAMP(3);
+          END IF;
+        END $$;
+      `)
+
+      // Add POS permission columns to employees table if they don't exist
+      await pool.query(`
+        DO $$ BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'employees' AND column_name = 'canProcessRefunds'
+          ) THEN
+            ALTER TABLE employees ADD COLUMN "canProcessRefunds" BOOLEAN NOT NULL DEFAULT false;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'employees' AND column_name = 'canApplyDiscounts'
+          ) THEN
+            ALTER TABLE employees ADD COLUMN "canApplyDiscounts" BOOLEAN NOT NULL DEFAULT true;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'employees' AND column_name = 'canOpenCashDrawer'
+          ) THEN
+            ALTER TABLE employees ADD COLUMN "canOpenCashDrawer" BOOLEAN NOT NULL DEFAULT true;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'employees' AND column_name = 'canVoidOrders'
+          ) THEN
+            ALTER TABLE employees ADD COLUMN "canVoidOrders" BOOLEAN NOT NULL DEFAULT false;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'employees' AND column_name = 'canAccessReports'
+          ) THEN
+            ALTER TABLE employees ADD COLUMN "canAccessReports" BOOLEAN NOT NULL DEFAULT false;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'employees' AND column_name = 'maxDiscountPercent'
+          ) THEN
+            ALTER TABLE employees ADD COLUMN "maxDiscountPercent" DECIMAL(5, 2);
+          END IF;
+        END $$;
+      `)
+
+      // Add new columns to customers table if they don't exist
+      await pool.query(`
+        DO $$ BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'customers' AND column_name = 'loyaltyTierId'
+          ) THEN
+            ALTER TABLE customers ADD COLUMN "loyaltyTierId" TEXT;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'customers' AND column_name = 'lastVisitDate'
+          ) THEN
+            ALTER TABLE customers ADD COLUMN "lastVisitDate" TIMESTAMP(3);
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'customers' AND column_name = 'customerType'
+          ) THEN
+            ALTER TABLE customers ADD COLUMN "customerType" TEXT NOT NULL DEFAULT 'RETAIL';
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'customers' AND column_name = 'tags'
+          ) THEN
+            ALTER TABLE customers ADD COLUMN tags TEXT[] DEFAULT '{}';
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'customers' AND column_name = 'creditLimit'
+          ) THEN
+            ALTER TABLE customers ADD COLUMN "creditLimit" DECIMAL(10, 2);
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'customers' AND column_name = 'paymentTerms'
+          ) THEN
+            ALTER TABLE customers ADD COLUMN "paymentTerms" INTEGER DEFAULT 0;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'customers' AND column_name = 'accountBalance'
+          ) THEN
+            ALTER TABLE customers ADD COLUMN "accountBalance" DECIMAL(10, 2) NOT NULL DEFAULT 0;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'customers' AND column_name = 'birthday'
+          ) THEN
+            ALTER TABLE customers ADD COLUMN birthday TIMESTAMP(3);
+          END IF;
+        END $$;
+      `)
+
+      // Create indexes for customer columns if they don't exist
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "customers_loyaltyTierId_idx" ON customers("loyaltyTierId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "customers_customerType_idx" ON customers("customerType")
+      `)
+
+      // Add new columns to pos_devices table if they don't exist
+      await pool.query(`
+        DO $$ BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'apiKey'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "apiKey" TEXT UNIQUE;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'apiKeyHash'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "apiKeyHash" TEXT;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'allowDiscounts'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "allowDiscounts" BOOLEAN NOT NULL DEFAULT true;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'maxDiscountPercent'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "maxDiscountPercent" DECIMAL(5, 2);
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'requireManagerForDiscount'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "requireManagerForDiscount" BOOLEAN NOT NULL DEFAULT false;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'requireCustomerForOrders'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "requireCustomerForOrders" BOOLEAN NOT NULL DEFAULT false;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'autoLogoutMinutes'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "autoLogoutMinutes" INTEGER NOT NULL DEFAULT 30;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'printReceiptAutomatically'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "printReceiptAutomatically" BOOLEAN NOT NULL DEFAULT true;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'printKitchenTicket'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "printKitchenTicket" BOOLEAN NOT NULL DEFAULT false;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'allowRefunds'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "allowRefunds" BOOLEAN NOT NULL DEFAULT true;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'requireManagerForRefund'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "requireManagerForRefund" BOOLEAN NOT NULL DEFAULT true;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'allowCashDrawerOpen'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "allowCashDrawerOpen" BOOLEAN NOT NULL DEFAULT true;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'requireManagerForCashDrawer'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "requireManagerForCashDrawer" BOOLEAN NOT NULL DEFAULT true;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'allowSuspendOrder'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "allowSuspendOrder" BOOLEAN NOT NULL DEFAULT true;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'allowTips'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "allowTips" BOOLEAN NOT NULL DEFAULT true;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'suggestedTipPercents'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "suggestedTipPercents" TEXT;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'enableOfflineMode'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "enableOfflineMode" BOOLEAN NOT NULL DEFAULT true;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'syncIntervalMinutes'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "syncIntervalMinutes" INTEGER NOT NULL DEFAULT 5;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'receiptLogoUrl'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "receiptLogoUrl" TEXT;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'receiptHeaderText'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "receiptHeaderText" TEXT;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'receiptFooterText'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "receiptFooterText" TEXT;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'receiptShowTaxBreakdown'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "receiptShowTaxBreakdown" BOOLEAN NOT NULL DEFAULT true;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'receiptShowEmployeeName'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "receiptShowEmployeeName" BOOLEAN NOT NULL DEFAULT true;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'printerType'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "printerType" TEXT;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'printerConnectionType'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "printerConnectionType" TEXT;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'printerIpAddress'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "printerIpAddress" TEXT;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'cashDrawerEnabled'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "cashDrawerEnabled" BOOLEAN NOT NULL DEFAULT true;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'barcodeReaderEnabled'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "barcodeReaderEnabled" BOOLEAN NOT NULL DEFAULT true;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'cardReaderEnabled'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "cardReaderEnabled" BOOLEAN NOT NULL DEFAULT true;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'cardReaderType'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "cardReaderType" TEXT;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'isOnline'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "isOnline" BOOLEAN NOT NULL DEFAULT false;
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'lastSyncAt'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "lastSyncAt" TIMESTAMP(3);
+          END IF;
+          
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.columns 
+            WHERE table_name = 'pos_devices' AND column_name = 'lastHeartbeatAt'
+          ) THEN
+            ALTER TABLE pos_devices ADD COLUMN "lastHeartbeatAt" TIMESTAMP(3);
+          END IF;
+        END $$;
+      `)
+
+      // Create indexes for pos_devices columns if they don't exist
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "pos_devices_apiKey_idx" ON pos_devices("apiKey")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "pos_devices_isOnline_idx" ON pos_devices("isOnline")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "pos_devices_lastSyncAt_idx" ON pos_devices("lastSyncAt")
       `)
 
       // Create promotions table
@@ -1696,37 +2205,6 @@ export class TenantDatabaseManager {
             'APPROVED',
             'REJECTED',
             'INVOICED'
-          );
-        EXCEPTION
-          WHEN duplicate_object THEN null;
-        END $$;
-      `)
-
-      await pool.query(`
-        DO $$ BEGIN
-          CREATE TYPE "OrderType" AS ENUM (
-            'WALK_IN',
-            'TAKEAWAY',
-            'DELIVERY',
-            'DINE_IN',
-            'RESERVATION',
-            'WHOLESALE'
-          );
-        EXCEPTION
-          WHEN duplicate_object THEN null;
-        END $$;
-      `)
-
-      await pool.query(`
-        DO $$ BEGIN
-          CREATE TYPE "RefundReason" AS ENUM (
-            'CUSTOMER_REQUEST',
-            'DEFECTIVE_PRODUCT',
-            'WRONG_ITEM',
-            'DAMAGED_IN_TRANSIT',
-            'NOT_AS_DESCRIBED',
-            'DUPLICATE_ORDER',
-            'OTHER'
           );
         EXCEPTION
           WHEN duplicate_object THEN null;
@@ -2447,67 +2925,6 @@ export class TenantDatabaseManager {
         CREATE INDEX IF NOT EXISTS "appointment_history_changedAt_idx" ON appointment_history("changedAt")
       `)
 
-      // Create project_history table
-      await pool.query(`
-        CREATE TABLE IF NOT EXISTS project_history (
-          id TEXT PRIMARY KEY,
-          project_id TEXT NOT NULL,
-          employee_id TEXT,
-          action TEXT NOT NULL,
-          field TEXT,
-          old_value TEXT,
-          new_value TEXT,
-          reason TEXT,
-          created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-          CONSTRAINT fk_project_history_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
-          CONSTRAINT fk_project_history_employee FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE SET NULL
-        )
-      `)
-
-      await pool.query(`
-        CREATE INDEX IF NOT EXISTS idx_project_history_project_id ON project_history(project_id)
-      `)
-
-      await pool.query(`
-        CREATE INDEX IF NOT EXISTS idx_project_history_employee_id ON project_history(employee_id)
-      `)
-
-      await pool.query(`
-        CREATE INDEX IF NOT EXISTS idx_project_history_created_at ON project_history(created_at)
-      `)
-
-      await pool.query(`
-        COMMENT ON TABLE project_history IS 'Audit trail for project changes'
-      `)
-
-      await pool.query(`
-        COMMENT ON COLUMN project_history.project_id IS 'ID of the project that was changed'
-      `)
-
-      await pool.query(`
-        COMMENT ON COLUMN project_history.employee_id IS 'ID of the employee who made the change'
-      `)
-
-      await pool.query(`
-        COMMENT ON COLUMN project_history.action IS 'Type of change (e.g., CREATED, UPDATED, STATUS_CHANGED)'
-      `)
-
-      await pool.query(`
-        COMMENT ON COLUMN project_history.field IS 'Field that was changed (e.g., status, priority, budget)'
-      `)
-
-      await pool.query(`
-        COMMENT ON COLUMN project_history.old_value IS 'Value before the change'
-      `)
-
-      await pool.query(`
-        COMMENT ON COLUMN project_history.new_value IS 'Value after the change'
-      `)
-
-      await pool.query(`
-        COMMENT ON COLUMN project_history.reason IS 'Optional reason for the change'
-      `)
-
       // Create appointment_settings table
       await pool.query(`
         CREATE TABLE IF NOT EXISTS appointment_settings (
@@ -2541,6 +2958,314 @@ export class TenantDatabaseManager {
       `)
 
       console.log('✅ Appointment system tables created successfully')
+
+      // ====================================
+      // PROJECT MANAGEMENT TABLES
+      // ====================================
+
+      console.log('🔄 Creating project management tables...')
+
+      // Create ProjectStatus enum
+      await pool.query(`
+        DO $$ BEGIN
+          CREATE TYPE "ProjectStatus" AS ENUM (
+            'PLANNING',
+            'ACTIVE',
+            'ON_HOLD',
+            'COMPLETED',
+            'CANCELLED',
+            'ARCHIVED'
+          );
+        EXCEPTION
+          WHEN duplicate_object THEN null;
+        END $$;
+      `)
+
+      // Create ProjectPriority enum
+      await pool.query(`
+        DO $$ BEGIN
+          CREATE TYPE "ProjectPriority" AS ENUM (
+            'LOW',
+            'MEDIUM',
+            'HIGH',
+            'URGENT'
+          );
+        EXCEPTION
+          WHEN duplicate_object THEN null;
+        END $$;
+      `)
+
+      // Create ProjectMemberRole enum
+      await pool.query(`
+        DO $$ BEGIN
+          CREATE TYPE "ProjectMemberRole" AS ENUM (
+            'OWNER',
+            'MANAGER',
+            'MEMBER',
+            'VIEWER'
+          );
+        EXCEPTION
+          WHEN duplicate_object THEN null;
+        END $$;
+      `)
+
+      // Create TaskStatus enum
+      await pool.query(`
+        DO $$ BEGIN
+          CREATE TYPE "TaskStatus" AS ENUM (
+            'TODO',
+            'IN_PROGRESS',
+            'IN_REVIEW',
+            'BLOCKED',
+            'DONE',
+            'CANCELLED'
+          );
+        EXCEPTION
+          WHEN duplicate_object THEN null;
+        END $$;
+      `)
+
+      // Create TaskPriority enum
+      await pool.query(`
+        DO $$ BEGIN
+          CREATE TYPE "TaskPriority" AS ENUM (
+            'LOW',
+            'MEDIUM',
+            'HIGH',
+            'URGENT'
+          );
+        EXCEPTION
+          WHEN duplicate_object THEN null;
+        END $$;
+      `)
+
+      // Create TimesheetStatus enum
+      await pool.query(`
+        DO $$ BEGIN
+          CREATE TYPE "TimesheetStatus" AS ENUM (
+            'DRAFT',
+            'SUBMITTED',
+            'APPROVED',
+            'REJECTED',
+            'INVOICED'
+          );
+        EXCEPTION
+          WHEN duplicate_object THEN null;
+        END $$;
+      `)
+
+      // Create projects table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS projects (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          code TEXT NOT NULL UNIQUE,
+          description TEXT,
+          "clientId" TEXT,
+          "managerId" TEXT,
+          status "ProjectStatus" NOT NULL DEFAULT 'PLANNING',
+          priority "ProjectPriority" NOT NULL DEFAULT 'MEDIUM',
+          "startDate" TIMESTAMP(3),
+          "endDate" TIMESTAMP(3),
+          "actualStartDate" TIMESTAMP(3),
+          "actualEndDate" TIMESTAMP(3),
+          budget DECIMAL(15, 2),
+          "actualCost" DECIMAL(15, 2) NOT NULL DEFAULT 0,
+          currency TEXT NOT NULL DEFAULT 'IDR',
+          progress INTEGER NOT NULL DEFAULT 0,
+          "isActive" BOOLEAN NOT NULL DEFAULT true,
+          "isArchived" BOOLEAN NOT NULL DEFAULT false,
+          tags TEXT[] NOT NULL DEFAULT '{}',
+          color TEXT,
+          attachments JSONB,
+          "customFields" JSONB,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "projects_clientId_fkey" FOREIGN KEY ("clientId") REFERENCES customers(id) ON DELETE SET NULL,
+          CONSTRAINT "projects_managerId_fkey" FOREIGN KEY ("managerId") REFERENCES employees(id) ON DELETE SET NULL
+        )
+      `)
+
+      await pool.query(`CREATE INDEX IF NOT EXISTS "projects_clientId_idx" ON projects("clientId")`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "projects_managerId_idx" ON projects("managerId")`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "projects_status_idx" ON projects(status)`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "projects_priority_idx" ON projects(priority)`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "projects_startDate_idx" ON projects("startDate")`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "projects_endDate_idx" ON projects("endDate")`)
+
+      // Create project_members table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS project_members (
+          id TEXT PRIMARY KEY,
+          "projectId" TEXT NOT NULL,
+          "employeeId" TEXT NOT NULL,
+          role "ProjectMemberRole" NOT NULL DEFAULT 'MEMBER',
+          "hourlyRate" DECIMAL(10, 2),
+          "joinedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "leftAt" TIMESTAMP(3),
+          "isActive" BOOLEAN NOT NULL DEFAULT true,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "project_members_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES projects(id) ON DELETE CASCADE,
+          CONSTRAINT "project_members_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES employees(id) ON DELETE CASCADE
+        )
+      `)
+
+      await pool.query(`
+        DO $$ BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.table_constraints 
+            WHERE constraint_name = 'project_members_projectId_employeeId_key'
+            AND table_name = 'project_members'
+          ) THEN
+            ALTER TABLE project_members ADD CONSTRAINT "project_members_projectId_employeeId_key" UNIQUE ("projectId", "employeeId");
+          END IF;
+        END $$;
+      `)
+
+      await pool.query(`CREATE INDEX IF NOT EXISTS "project_members_projectId_idx" ON project_members("projectId")`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "project_members_employeeId_idx" ON project_members("employeeId")`)
+
+      // Create tasks table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS tasks (
+          id TEXT PRIMARY KEY,
+          "projectId" TEXT NOT NULL,
+          "parentTaskId" TEXT,
+          title TEXT NOT NULL,
+          description TEXT,
+          "taskNumber" TEXT NOT NULL,
+          "assigneeId" TEXT,
+          "reporterId" TEXT,
+          status "TaskStatus" NOT NULL DEFAULT 'TODO',
+          priority "TaskPriority" NOT NULL DEFAULT 'MEDIUM',
+          "startDate" TIMESTAMP(3),
+          "dueDate" TIMESTAMP(3),
+          "completedAt" TIMESTAMP(3),
+          "estimatedHours" DECIMAL(8, 2),
+          "actualHours" DECIMAL(8, 2) NOT NULL DEFAULT 0,
+          progress INTEGER NOT NULL DEFAULT 0,
+          "sortOrder" INTEGER NOT NULL DEFAULT 0,
+          tags TEXT[] NOT NULL DEFAULT '{}',
+          labels TEXT[] NOT NULL DEFAULT '{}',
+          attachments JSONB,
+          "customFields" JSONB,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "tasks_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES projects(id) ON DELETE CASCADE,
+          CONSTRAINT "tasks_parentTaskId_fkey" FOREIGN KEY ("parentTaskId") REFERENCES tasks(id) ON DELETE SET NULL,
+          CONSTRAINT "tasks_assigneeId_fkey" FOREIGN KEY ("assigneeId") REFERENCES employees(id) ON DELETE SET NULL,
+          CONSTRAINT "tasks_reporterId_fkey" FOREIGN KEY ("reporterId") REFERENCES employees(id) ON DELETE SET NULL
+        )
+      `)
+
+      await pool.query(`CREATE INDEX IF NOT EXISTS "tasks_projectId_idx" ON tasks("projectId")`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "tasks_parentTaskId_idx" ON tasks("parentTaskId")`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "tasks_assigneeId_idx" ON tasks("assigneeId")`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "tasks_reporterId_idx" ON tasks("reporterId")`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "tasks_status_idx" ON tasks(status)`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "tasks_priority_idx" ON tasks(priority)`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "tasks_dueDate_idx" ON tasks("dueDate")`)
+
+      // Create timesheets table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS timesheets (
+          id TEXT PRIMARY KEY,
+          "projectId" TEXT NOT NULL,
+          "taskId" TEXT,
+          "employeeId" TEXT NOT NULL,
+          date DATE NOT NULL,
+          "startTime" TIMESTAMP(3),
+          "endTime" TIMESTAMP(3),
+          hours DECIMAL(8, 2) NOT NULL,
+          description TEXT,
+          notes TEXT,
+          status "TimesheetStatus" NOT NULL DEFAULT 'DRAFT',
+          billable BOOLEAN NOT NULL DEFAULT true,
+          "hourlyRate" DECIMAL(10, 2),
+          "totalAmount" DECIMAL(12, 2),
+          "approvedBy" TEXT,
+          "approvedAt" TIMESTAMP(3),
+          "rejectedBy" TEXT,
+          "rejectedAt" TIMESTAMP(3),
+          "rejectionReason" TEXT,
+          attachments JSONB,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "timesheets_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES projects(id) ON DELETE CASCADE,
+          CONSTRAINT "timesheets_taskId_fkey" FOREIGN KEY ("taskId") REFERENCES tasks(id) ON DELETE SET NULL,
+          CONSTRAINT "timesheets_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES employees(id) ON DELETE CASCADE,
+          CONSTRAINT "timesheets_approvedBy_fkey" FOREIGN KEY ("approvedBy") REFERENCES employees(id) ON DELETE SET NULL,
+          CONSTRAINT "timesheets_rejectedBy_fkey" FOREIGN KEY ("rejectedBy") REFERENCES employees(id) ON DELETE SET NULL
+        )
+      `)
+
+      await pool.query(`CREATE INDEX IF NOT EXISTS "timesheets_projectId_idx" ON timesheets("projectId")`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "timesheets_taskId_idx" ON timesheets("taskId")`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "timesheets_employeeId_idx" ON timesheets("employeeId")`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "timesheets_date_idx" ON timesheets(date)`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "timesheets_status_idx" ON timesheets(status)`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "timesheets_approvedBy_idx" ON timesheets("approvedBy")`)
+
+      // Create project_comments table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS project_comments (
+          id TEXT PRIMARY KEY,
+          "projectId" TEXT NOT NULL,
+          "employeeId" TEXT NOT NULL,
+          comment TEXT NOT NULL,
+          attachments JSONB,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "project_comments_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES projects(id) ON DELETE CASCADE,
+          CONSTRAINT "project_comments_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES employees(id) ON DELETE CASCADE
+        )
+      `)
+
+      await pool.query(`CREATE INDEX IF NOT EXISTS "project_comments_projectId_idx" ON project_comments("projectId")`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "project_comments_employeeId_idx" ON project_comments("employeeId")`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "project_comments_createdAt_idx" ON project_comments("createdAt")`)
+
+      // Create task_comments table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS task_comments (
+          id TEXT PRIMARY KEY,
+          "taskId" TEXT NOT NULL,
+          "employeeId" TEXT NOT NULL,
+          comment TEXT NOT NULL,
+          attachments JSONB,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "task_comments_taskId_fkey" FOREIGN KEY ("taskId") REFERENCES tasks(id) ON DELETE CASCADE,
+          CONSTRAINT "task_comments_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES employees(id) ON DELETE CASCADE
+        )
+      `)
+
+      await pool.query(`CREATE INDEX IF NOT EXISTS "task_comments_taskId_idx" ON task_comments("taskId")`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "task_comments_employeeId_idx" ON task_comments("employeeId")`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "task_comments_createdAt_idx" ON task_comments("createdAt")`)
+
+      // Create task_history table
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS task_history (
+          id TEXT PRIMARY KEY,
+          "taskId" TEXT NOT NULL,
+          "employeeId" TEXT,
+          action TEXT NOT NULL,
+          field TEXT,
+          "oldValue" TEXT,
+          "newValue" TEXT,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "task_history_taskId_fkey" FOREIGN KEY ("taskId") REFERENCES tasks(id) ON DELETE CASCADE,
+          CONSTRAINT "task_history_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES employees(id) ON DELETE SET NULL
+        )
+      `)
+
+      await pool.query(`CREATE INDEX IF NOT EXISTS "task_history_taskId_idx" ON task_history("taskId")`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "task_history_employeeId_idx" ON task_history("employeeId")`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "task_history_createdAt_idx" ON task_history("createdAt")`)
+
+      console.log('✅ Project management tables created successfully')
 
       // ====================================
       // POST-TABLE-CREATION MIGRATIONS
@@ -2981,104 +3706,6 @@ export class TenantDatabaseManager {
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "receipt_templates_receiptType_idx" ON receipt_templates("receiptType")
-      `)
-
-      // Refunds
-      await pool.query(`
-        CREATE TABLE IF NOT EXISTS refunds (
-          id TEXT PRIMARY KEY,
-          "refundNumber" TEXT UNIQUE NOT NULL,
-          "originalOrderId" TEXT NOT NULL,
-          "customerId" TEXT,
-          "employeeId" TEXT NOT NULL,
-          "storeId" TEXT NOT NULL,
-          subtotal DECIMAL(10, 2) NOT NULL,
-          tax DECIMAL(10, 2) NOT NULL,
-          total DECIMAL(10, 2) NOT NULL,
-          reason "RefundReason" NOT NULL,
-          "reasonNotes" TEXT,
-          "restockItems" BOOLEAN NOT NULL DEFAULT true,
-          restocked BOOLEAN NOT NULL DEFAULT false,
-          status "OrderStatus" NOT NULL DEFAULT 'PENDING',
-          "paymentStatus" "PaymentStatus" NOT NULL DEFAULT 'PENDING',
-          "authorizedBy" TEXT,
-          "authorizedAt" TIMESTAMP(3),
-          notes TEXT,
-          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-          CONSTRAINT "refunds_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE,
-          CONSTRAINT "refunds_customerId_fkey" FOREIGN KEY ("customerId") REFERENCES customers(id) ON DELETE SET NULL,
-          CONSTRAINT "refunds_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES employees(id) ON DELETE RESTRICT
-        )
-      `)
-
-      await pool.query(`
-        CREATE INDEX IF NOT EXISTS "refunds_storeId_idx" ON refunds("storeId")
-      `)
-
-      await pool.query(`
-        CREATE INDEX IF NOT EXISTS "refunds_originalOrderId_idx" ON refunds("originalOrderId")
-      `)
-
-      await pool.query(`
-        CREATE INDEX IF NOT EXISTS "refunds_customerId_idx" ON refunds("customerId")
-      `)
-
-      await pool.query(`
-        CREATE INDEX IF NOT EXISTS "refunds_employeeId_idx" ON refunds("employeeId")
-      `)
-
-      // Refund Items
-      await pool.query(`
-        CREATE TABLE IF NOT EXISTS refund_items (
-          id TEXT PRIMARY KEY,
-          "refundId" TEXT NOT NULL,
-          "productId" TEXT NOT NULL,
-          "variantCombinationId" TEXT,
-          quantity INTEGER NOT NULL,
-          price DECIMAL(10, 2) NOT NULL,
-          tax DECIMAL(10, 2) NOT NULL DEFAULT 0,
-          subtotal DECIMAL(10, 2) NOT NULL,
-          restocked BOOLEAN NOT NULL DEFAULT false,
-          notes TEXT,
-          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-          CONSTRAINT "refund_items_refundId_fkey" FOREIGN KEY ("refundId") REFERENCES refunds(id) ON DELETE CASCADE,
-          CONSTRAINT "refund_items_productId_fkey" FOREIGN KEY ("productId") REFERENCES products(id) ON DELETE RESTRICT,
-          CONSTRAINT "refund_items_variantCombinationId_fkey" FOREIGN KEY ("variantCombinationId") REFERENCES product_variant_combinations(id) ON DELETE SET NULL
-        )
-      `)
-
-      await pool.query(`
-        CREATE INDEX IF NOT EXISTS "refund_items_refundId_idx" ON refund_items("refundId")
-      `)
-
-      await pool.query(`
-        CREATE INDEX IF NOT EXISTS "refund_items_productId_idx" ON refund_items("productId")
-      `)
-
-      // Refund Payments
-      await pool.query(`
-        CREATE TABLE IF NOT EXISTS refund_payments (
-          id TEXT PRIMARY KEY,
-          "refundId" TEXT NOT NULL,
-          amount DECIMAL(10, 2) NOT NULL,
-          "paymentMethodId" TEXT NOT NULL,
-          "paymentStatus" "PaymentStatus" NOT NULL DEFAULT 'COMPLETED',
-          "transactionId" TEXT,
-          reference TEXT,
-          notes TEXT,
-          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-          CONSTRAINT "refund_payments_refundId_fkey" FOREIGN KEY ("refundId") REFERENCES refunds(id) ON DELETE CASCADE,
-          CONSTRAINT "refund_payments_paymentMethodId_fkey" FOREIGN KEY ("paymentMethodId") REFERENCES payment_methods(id) ON DELETE RESTRICT
-        )
-      `)
-
-      await pool.query(`
-        CREATE INDEX IF NOT EXISTS "refund_payments_refundId_idx" ON refund_payments("refundId")
-      `)
-
-      await pool.query(`
-        CREATE INDEX IF NOT EXISTS "refund_payments_paymentMethodId_idx" ON refund_payments("paymentMethodId")
       `)
 
       // Gift Cards, Coupons, Loyalty, Kitchen, Payment Gateway, Inventory Batches, Serial Numbers, Sync Queue, Audit Logs

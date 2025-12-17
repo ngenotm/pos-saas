@@ -1,7 +1,8 @@
-import { NextRequest, NextResponse } from "next/server"
-import { getServerSession } from "next-auth/next"
-import { authOptions } from "@/lib/auth"
-import { getTenantDb } from "@/lib/tenant-db"
+import { NextResponse, NextRequest } from "next/server"
+import { getServerSession } from "next-auth"
+import { authOptions } from "@/app/api/auth/[...nextauth]/route"
+import { getTenantClient } from "@/lib/tenant-context"
+
 
 // GET /api/tenant/coupons - List coupons
 export async function GET(request: NextRequest) {
@@ -12,7 +13,7 @@ export async function GET(request: NextRequest) {
     }
 
     const { searchParams } = new URL(request.url)
-    const tenantId = searchParams.get("tenantId")
+    const tenantId = searchParams.get("tenantId") || session.user.tenantId
     const page = parseInt(searchParams.get("page") || "1")
     const limit = parseInt(searchParams.get("limit") || "10")
     const search = searchParams.get("search") || ""
@@ -20,12 +21,13 @@ export async function GET(request: NextRequest) {
 
     if (!tenantId) {
       return NextResponse.json(
-        { error: "Tenant ID is required" },
+        { error: "No tenant selected" },
         { status: 400 }
       )
     }
 
-    const tenantDb = await getTenantDb(tenantId)
+    // Get tenant database client
+    const tenantDb = await getTenantClient(session.user.id, tenantId)
     const skip = (page - 1) * limit
 
     // Build where clause
@@ -109,7 +111,8 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const tenantDb = await getTenantDb(tenantId)
+    // Get tenant database client
+    const tenantDb = await getTenantClient(session.user.id, tenantId)
     
     // Check if code already exists
     const existing = await tenantDb.coupon.findUnique({

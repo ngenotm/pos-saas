@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
-import { getServerSession } from "next-auth/next"
-import { authOptions } from "@/lib/auth"
-import { getTenantDb } from "@/lib/tenant-db"
+import { getServerSession } from "next-auth"
+import { authOptions } from "@/app/api/auth/[...nextauth]/route"
+import { getTenantClient } from "@/lib/tenant-context"
 
 // GET /api/tenant/loyalty-tiers
 export async function GET(request: NextRequest) {
@@ -12,16 +12,16 @@ export async function GET(request: NextRequest) {
     }
 
     const { searchParams } = new URL(request.url)
-    const tenantId = searchParams.get("tenantId")
+    const tenantId = searchParams.get("tenantId") || session.user.tenantId
     const page = parseInt(searchParams.get("page") || "1")
     const limit = parseInt(searchParams.get("limit") || "10")
     const search = searchParams.get("search") || ""
 
     if (!tenantId) {
-      return NextResponse.json({ error: "Tenant ID is required" }, { status: 400 })
+      return NextResponse.json({ error: "No tenant selected" }, { status: 400 })
     }
 
-    const tenantDb = await getTenantDb(tenantId)
+    const tenantDb = await getTenantClient(session.user.id, tenantId)
     const skip = (page - 1) * limit
 
     const where: any = {}
@@ -62,12 +62,13 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json()
     const { tenantId, ...data } = body
+    const finalTenantId = tenantId || session.user.tenantId
 
-    if (!tenantId) {
-      return NextResponse.json({ error: "Tenant ID is required" }, { status: 400 })
+    if (!finalTenantId) {
+      return NextResponse.json({ error: "No tenant selected" }, { status: 400 })
     }
 
-    const tenantDb = await getTenantDb(tenantId)
+    const tenantDb = await getTenantClient(session.user.id, finalTenantId)
     const tier = await tenantDb.loyaltyTier.create({ data })
 
     return NextResponse.json(tier, { status: 201 })
