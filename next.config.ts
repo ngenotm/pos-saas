@@ -10,6 +10,9 @@ const nextConfig: NextConfig = {
     // your project has ESLint errors.
     ignoreDuringBuilds: true,
   },
+  // Handle trailing slashes consistently
+  // trailingSlash: false, // Redirects /path/ to /path
+  // OR use: trailingSlash: true, // Redirects /path to /path/
 };
 
 export default withNextIntl(nextConfig);

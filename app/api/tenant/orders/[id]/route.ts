@@ -35,6 +35,9 @@ export async function GET(
       where: { id },
       include: {
         customer: true,
+        employee: true,
+        store: true,
+        posDevice: true,
         items: {
           include: {
             product: {
@@ -43,6 +46,26 @@ export async function GET(
                 name: true,
                 sku: true,
                 price: true,
+              },
+            },
+            variantCombination: {
+              select: {
+                id: true,
+                sku: true,
+                barcode: true,
+                options: {
+                  include: {
+                    option: {
+                      include: {
+                        template: {
+                          select: {
+                            name: true,
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
               },
             },
           },

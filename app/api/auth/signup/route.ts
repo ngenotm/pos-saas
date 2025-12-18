@@ -129,7 +129,7 @@ export async function POST(req: Request) {
       await TenantDatabaseManager.migrateTenantDatabase(tenantDatabaseUrl)
       console.log('✅ Database migrations completed')
       
-      // Seed default accounts
+      // Seed default accounts (must be done before account mapping)
       await TenantDatabaseManager.seedDefaultAccounts(tenantDatabaseUrl)
       console.log('✅ Default accounts seeded')
       
@@ -146,6 +146,7 @@ export async function POST(req: Request) {
     }
 
     // Create user, tenant, and membership in a transaction
+    let createdTenantId: string
     try {
       console.log('🔄 Starting database transaction...')
       
@@ -222,8 +223,22 @@ export async function POST(req: Request) {
       
       console.log('✅ Transaction completed successfully')
       
+      // Store tenant ID for subsequent operations
+      createdTenantId = result.tenant.id
+      
       // Increment server usage counter after successful tenant creation
       await incrementServerUsage(dbServer.id)
+      
+      // Seed default account mappings (after tenant is created so we have tenantId)
+      try {
+        console.log('🗺️  Seeding default account mappings for tenant:', createdTenantId)
+        await TenantDatabaseManager.seedDefaultAccountMapping(tenantDatabaseUrl, createdTenantId)
+        console.log('✅ Default account mappings seeded')
+      } catch (error: any) {
+        console.error("⚠️  Error seeding account mappings:", error.message)
+        console.error("   Stack trace:", error.stack)
+        // Continue - mappings can be configured later
+      }
 
       // Create employee record for the owner in tenant database
       // This uses the same approach as the "enable login" feature but in reverse:

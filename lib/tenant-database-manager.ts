@@ -743,6 +743,39 @@ export class TenantDatabaseManager {
         CREATE INDEX IF NOT EXISTS "pos_devices_lastSyncAt_idx" ON pos_devices("lastSyncAt")
       `)
 
+      // Create pos_device_instructions table (remote device management)
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS pos_device_instructions (
+          id TEXT PRIMARY KEY,
+          "deviceId" TEXT NOT NULL,
+          "instructionType" TEXT NOT NULL,
+          priority TEXT NOT NULL DEFAULT 'NORMAL',
+          status TEXT NOT NULL DEFAULT 'PENDING',
+          payload JSONB,
+          "createdBy" TEXT,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "acknowledgedAt" TIMESTAMP(3),
+          "completedAt" TIMESTAMP(3),
+          "failedAt" TIMESTAMP(3),
+          result JSONB,
+          "errorMessage" TEXT,
+          "expiresAt" TIMESTAMP(3),
+          CONSTRAINT "pos_device_instructions_deviceId_fkey" FOREIGN KEY ("deviceId") REFERENCES pos_devices(id) ON DELETE CASCADE
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "pos_device_instructions_deviceId_status_idx" ON pos_device_instructions("deviceId", status)
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "pos_device_instructions_deviceId_createdAt_idx" ON pos_device_instructions("deviceId", "createdAt")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "pos_device_instructions_status_expiresAt_idx" ON pos_device_instructions(status, "expiresAt")
+      `)
+
       // Create orders table
       await pool.query(`
         CREATE TABLE IF NOT EXISTS orders (
@@ -4589,6 +4622,126 @@ export class TenantDatabaseManager {
     } catch (error) {
       console.error('❌ Error seeding default accounts:', error)
       throw new Error(`Failed to seed default accounts: ${error instanceof Error ? error.message : 'Unknown error'}`)
+    } finally {
+      await pool.end()
+    }
+  }
+
+  /**
+   * Seed default account mappings for a new tenant
+   * Maps common transaction types to default accounts
+   */
+  static async seedDefaultAccountMapping(databaseUrl: string, tenantId: string): Promise<void> {
+    const pool = new Pool({ connectionString: databaseUrl })
+
+    try {
+      console.log('🗺️  Seeding default account mappings...')
+
+      // Check if account mapping already exists
+      const checkResult = await pool.query('SELECT COUNT(*) as count FROM account_mappings WHERE "tenantId" = $1', [tenantId])
+      const mappingCount = parseInt(checkResult.rows[0].count)
+
+      if (mappingCount > 0) {
+        console.log('⏭️  Account mappings already exist, skipping seed')
+        return
+      }
+
+      // Get default account IDs
+      const accounts = await pool.query(`
+        SELECT id, code FROM accounts 
+        WHERE code IN ('1000', '1100', '1200', '2000', '2100', '4000', '5000', '6300')
+      `)
+
+      if (accounts.rows.length === 0) {
+        throw new Error('No default accounts found. Please seed default accounts first.')
+      }
+
+      console.log(`   📋 Found ${accounts.rows.length} default accounts`)
+
+      const accountMap: Record<string, string> = {}
+      accounts.rows.forEach((row: { id: string; code: string }) => {
+        accountMap[row.code] = row.id
+      })
+
+      // Validate all required accounts exist
+      const requiredCodes = ['1000', '1100', '1200', '2000', '2100', '4000', '5000', '6300']
+      const missingCodes = requiredCodes.filter(code => !accountMap[code])
+      if (missingCodes.length > 0) {
+        throw new Error(`Missing required accounts: ${missingCodes.join(', ')}`)
+      }
+
+      // Prepare default mappings
+      const purchaseOrderMappings = {
+        inventoryAssetAccountId: accountMap['1200'], // Inventory
+        accountsPayableAccountId: accountMap['2000'], // Accounts Payable
+        inputTaxAccountId: accountMap['2100'] // Sales Tax Payable (used for input tax)
+      }
+
+      const billMappings = {
+        expenseAccountId: accountMap['6300'], // Office Supplies (default expense)
+        accountsPayableAccountId: accountMap['2000'], // Accounts Payable
+        inputTaxAccountId: accountMap['2100'] // Sales Tax Payable (used for input tax)
+      }
+
+      const paymentMappings = {
+        methodMappings: [
+          {
+            methodId: 'default_cash',
+            methodName: 'Cash',
+            accountId: accountMap['1000'] // Cash
+          }
+        ]
+      }
+
+      const salesMappings = {
+        revenueAccountId: accountMap['4000'], // Sales Revenue
+        accountsReceivableAccountId: accountMap['1100'], // Accounts Receivable
+        outputTaxAccountId: accountMap['2100'] // Sales Tax Payable (used for output tax)
+      }
+
+      const inventoryMappings = {
+        inventoryAssetAccountId: accountMap['1200'], // Inventory
+        cogsAccountId: accountMap['5000'], // Cost of Goods Sold
+        adjustmentAccountId: accountMap['5000'] // COGS (for adjustments)
+      }
+
+      // Insert default account mapping
+      const mappingId = `accmap_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`
+      await pool.query(`
+        INSERT INTO account_mappings (
+          id, 
+          "tenantId", 
+          "purchaseOrderMappings", 
+          "billMappings", 
+          "paymentMappings", 
+          "salesMappings", 
+          "inventoryMappings",
+          "createdAt",
+          "updatedAt"
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), NOW())
+      `, [
+        mappingId,
+        tenantId,
+        JSON.stringify(purchaseOrderMappings),
+        JSON.stringify(billMappings),
+        JSON.stringify(paymentMappings),
+        JSON.stringify(salesMappings),
+        JSON.stringify(inventoryMappings)
+      ])
+
+      console.log('✅ Default account mappings seeded successfully')
+      console.log('   📊 Mapped accounts:')
+      console.log(`      - Inventory Asset: ${accountMap['1200']} (1200)`)
+      console.log(`      - Accounts Payable: ${accountMap['2000']} (2000)`)
+      console.log(`      - Accounts Receivable: ${accountMap['1100']} (1100)`)
+      console.log(`      - Sales Revenue: ${accountMap['4000']} (4000)`)
+      console.log(`      - COGS: ${accountMap['5000']} (5000)`)
+      console.log(`      - Tax: ${accountMap['2100']} (2100)`)
+      console.log(`      - Cash: ${accountMap['1000']} (1000)`)
+    } catch (error) {
+      console.error('❌ Error seeding default account mappings:', error)
+      throw new Error(`Failed to seed default account mappings: ${error instanceof Error ? error.message : 'Unknown error'}`)
     } finally {
       await pool.end()
     }

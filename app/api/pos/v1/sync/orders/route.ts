@@ -2,6 +2,20 @@ import { NextRequest, NextResponse } from "next/server"
 import { getTenantClientForPOS } from "@/lib/tenant-context"
 import { authenticatePosDevice, createUnauthorizedResponse } from "@/lib/pos-api-auth"
 
+// CORS headers for POS API
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-API-Key, X-Tenant-ID',
+}
+
+/**
+ * OPTIONS handler for CORS preflight
+ */
+export async function OPTIONS() {
+  return NextResponse.json({}, { headers: corsHeaders })
+}
+
 /**
  * POST /api/pos/v1/sync/orders
  * 
@@ -27,16 +41,21 @@ import { authenticatePosDevice, createUnauthorizedResponse } from "@/lib/pos-api
  *         taxAmount: number (required),
  *         discountAmount: number (optional),
  *         tipAmount: number (optional),
- *         paymentStatus: string,
+ *         paymentStatus: "PENDING" | "COMPLETED" | "FAILED" | "REFUNDED" (optional, default: "COMPLETED"),
  *         paymentMethod: string,
  *         notes: string (optional),
  *         items: [
  *           {
  *             productId: string (required),
- *             variantId: string (optional),
+ *             variantCombinationId: string (optional) - variant combination ID,
  *             quantity: number (required),
- *             unitPrice: number (required),
- *             totalPrice: number (required),
+ *             unitPrice: number (required) - price per unit,
+ *             totalPrice: number (required) - subtotal for this item,
+ *             tax: number (optional) - tax amount for this item,
+ *             discount: number (optional) - discount amount for this item,
+ *             unitType: string (optional) - 'piece', 'kg', etc. (default: 'piece'),
+ *             modifiers: array (optional) - [{name, price}],
+ *             specialInstructions: string (optional) - kitchen notes,
  *             notes: string (optional)
  *           }
  *         ]
@@ -63,14 +82,17 @@ export async function POST(request: NextRequest) {
     if (!tenantId) {
       return NextResponse.json(
         { error: "tenantId query parameter is required" },
-        { status: 400 }
+        { status: 400, headers: corsHeaders }
       )
     }
 
     // Authenticate device
     const auth = await authenticatePosDevice(request, tenantId)
     if (!auth.success) {
-      return createUnauthorizedResponse(auth.error || "Unauthorized", auth.statusCode)
+      return NextResponse.json(
+        { error: auth.error || "Unauthorized" },
+        { status: auth.statusCode || 401, headers: corsHeaders }
+      )
     }
 
     const device = auth.device!
@@ -80,7 +102,7 @@ export async function POST(request: NextRequest) {
     if (!orders || !Array.isArray(orders) || orders.length === 0) {
       return NextResponse.json(
         { error: "orders array is required and must not be empty" },
-        { status: 400 }
+        { status: 400, headers: corsHeaders }
       )
     }
 
@@ -144,16 +166,21 @@ export async function POST(request: NextRequest) {
             tax: orderData.taxAmount || 0,
             discount: orderData.discountAmount || 0,
             tip: orderData.tipAmount || 0,
-            paymentStatus: orderData.paymentStatus || "PAID",
+            paymentStatus: orderData.paymentStatus === "PAID" ? "COMPLETED" : (orderData.paymentStatus || "COMPLETED"),
             notes: orderData.notes || null,
             posDeviceId: device.id,
             items: {
               create: orderData.items.map((item: any) => ({
                 productId: item.productId,
-                variantId: item.variantId || null,
+                variantCombinationId: item.variantCombinationId || item.variantId || null, // Support both field names
                 quantity: item.quantity,
-                unitPrice: item.unitPrice,
-                totalPrice: item.totalPrice,
+                price: item.unitPrice,
+                subtotal: item.totalPrice,
+                tax: item.tax || 0,
+                discount: item.discount || 0,
+                unitType: item.unitType || 'piece',
+                modifiers: item.modifiers ? JSON.stringify(item.modifiers) : null,
+                specialInstructions: item.specialInstructions || null,
                 notes: item.notes || null,
               })),
             },
@@ -185,7 +212,7 @@ export async function POST(request: NextRequest) {
       results,
       message: `Successfully synced ${results.success} order(s), ${results.failed} failed`,
       timestamp: new Date().toISOString(),
-    })
+    }, { headers: corsHeaders })
   } catch (error: any) {
     console.error("[POS Sync] Order upload error:", error)
     return NextResponse.json(
@@ -194,7 +221,7 @@ export async function POST(request: NextRequest) {
         message: error.message,
         timestamp: new Date().toISOString(),
       },
-      { status: 500 }
+      { status: 500, headers: corsHeaders }
     )
   }
 }
@@ -230,14 +257,17 @@ export async function GET(request: NextRequest) {
     if (!tenantId) {
       return NextResponse.json(
         { error: "tenantId query parameter is required" },
-        { status: 400 }
+        { status: 400, headers: corsHeaders }
       )
     }
 
     // Authenticate device
     const auth = await authenticatePosDevice(request, tenantId)
     if (!auth.success) {
-      return createUnauthorizedResponse(auth.error || "Unauthorized", auth.statusCode)
+      return NextResponse.json(
+        { error: auth.error || "Unauthorized" },
+        { status: auth.statusCode || 401, headers: corsHeaders }
+      )
     }
 
     const device = auth.device!
@@ -265,13 +295,13 @@ export async function GET(request: NextRequest) {
       } catch (error) {
         return NextResponse.json(
           { error: "Invalid lastSyncAt format. Use ISO 8601 datetime." },
-          { status: 400 }
+          { status: 400, headers: corsHeaders }
         )
       }
     }
 
     if (status) {
-      filter.orderStatus = status
+      filter.status = status
     }
 
     // Fetch orders
@@ -327,7 +357,7 @@ export async function GET(request: NextRequest) {
         count: orders.length,
         hasMore: orders.length === limit, // Hint if there might be more orders
       },
-    })
+    }, { headers: corsHeaders })
   } catch (error: any) {
     console.error("[POS Sync] Order download error:", error)
     return NextResponse.json(
@@ -336,7 +366,7 @@ export async function GET(request: NextRequest) {
         message: error.message,
         timestamp: new Date().toISOString(),
       },
-      { status: 500 }
+      { status: 500, headers: corsHeaders }
     )
   }
 }

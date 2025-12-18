@@ -168,18 +168,7 @@ export async function POST(request: NextRequest) {
               { allowedUserIds: { isEmpty: true } },
             ],
           },
-          select: {
-            id: true,
-            deviceCode: true,
-            deviceName: true,
-            storeId: true,
-            apiKey: true,
-            isOnline: true,
-            lastHeartbeatAt: true,
-            allowPayment: true,
-            allowRefund: true,
-            allowDiscount: true,
-            allowVoid: true,
+          include: {
             store: {
               select: {
                 id: true,
@@ -247,13 +236,72 @@ export async function POST(request: NextRequest) {
           status: foundTenant.status,
         },
 
-        // Device info
+        // Device info - return all fields except store relation
         device: {
           id: foundDevice.id,
-          code: foundDevice.deviceCode,
-          name: foundDevice.deviceName,
+          storeId: foundDevice.storeId,
+          deviceName: foundDevice.deviceName,
+          deviceCode: foundDevice.deviceCode,
+          deviceType: foundDevice.deviceType,
+          macAddress: foundDevice.macAddress,
+          ipAddress: foundDevice.ipAddress,
+          apiKey: foundDevice.apiKey,
+          apiKeyHash: foundDevice.apiKeyHash,
+          
+          // Device Configuration
+          allowedUserIds: foundDevice.allowedUserIds,
+          allowDiscounts: foundDevice.allowDiscounts,
+          maxDiscountPercent: foundDevice.maxDiscountPercent ? Number(foundDevice.maxDiscountPercent) : null,
+          requireManagerForDiscount: foundDevice.requireManagerForDiscount,
+          requireCustomerForOrders: foundDevice.requireCustomerForOrders,
+          autoLogoutMinutes: foundDevice.autoLogoutMinutes,
+          printReceiptAutomatically: foundDevice.printReceiptAutomatically,
+          printKitchenTicket: foundDevice.printKitchenTicket,
+          allowRefunds: foundDevice.allowRefunds,
+          requireManagerForRefund: foundDevice.requireManagerForRefund,
+          allowCashDrawerOpen: foundDevice.allowCashDrawerOpen,
+          requireManagerForCashDrawer: foundDevice.requireManagerForCashDrawer,
+          allowSuspendOrder: foundDevice.allowSuspendOrder,
+          allowTips: foundDevice.allowTips,
+          suggestedTipPercents: foundDevice.suggestedTipPercents,
+          enableOfflineMode: foundDevice.enableOfflineMode,
+          syncIntervalMinutes: foundDevice.syncIntervalMinutes,
+          
+          // Legacy fields
+          allowPayment: foundDevice.allowPayment,
+          allowRefund: foundDevice.allowRefund,
+          allowDiscount: foundDevice.allowDiscount,
+          allowVoid: foundDevice.allowVoid,
+          requirePin: foundDevice.requirePin,
+          pin: foundDevice.pin,
+          
+          // Receipt Configuration
+          receiptLogoUrl: foundDevice.receiptLogoUrl,
+          receiptHeaderText: foundDevice.receiptHeaderText,
+          receiptFooterText: foundDevice.receiptFooterText,
+          receiptShowTaxBreakdown: foundDevice.receiptShowTaxBreakdown,
+          receiptShowEmployeeName: foundDevice.receiptShowEmployeeName,
+          
+          // Hardware Configuration
+          printerType: foundDevice.printerType,
+          printerConnectionType: foundDevice.printerConnectionType,
+          printerIpAddress: foundDevice.printerIpAddress,
+          cashDrawerEnabled: foundDevice.cashDrawerEnabled,
+          barcodeReaderEnabled: foundDevice.barcodeReaderEnabled,
+          cardReaderEnabled: foundDevice.cardReaderEnabled,
+          cardReaderType: foundDevice.cardReaderType,
+          
+          // Status & Sync
+          isActive: foundDevice.isActive,
           isOnline: foundDevice.isOnline,
+          lastSyncAt: foundDevice.lastSyncAt,
           lastHeartbeatAt: foundDevice.lastHeartbeatAt,
+          lastActiveAt: foundDevice.lastActiveAt,
+          
+          // Metadata
+          notes: foundDevice.notes,
+          createdAt: foundDevice.createdAt,
+          updatedAt: foundDevice.updatedAt,
         },
 
         // Store info

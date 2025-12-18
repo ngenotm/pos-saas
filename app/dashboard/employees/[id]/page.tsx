@@ -259,7 +259,7 @@ export default function EmployeeDetailPage() {
                   {t('employees.fields.hourlyRate')}
                 </div>
                 <p className="text-lg">
-                  {employee.hourlyRate ? `$${employee.hourlyRate.toFixed(2)}` : t('common.notSet')}
+                  {employee.hourlyRate ? `$${Number(employee.hourlyRate).toFixed(2)}` : t('common.notSet')}
                 </p>
               </div>
 

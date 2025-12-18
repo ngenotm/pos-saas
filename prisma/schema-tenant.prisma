@@ -986,11 +986,12 @@ model PosDevice {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  store              Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  store              Store                   @relation(fields: [storeId], references: [id], onDelete: Cascade)
   orders             Order[]
   cashDrawerSessions CashDrawerSession[]
-  sessions           EmployeeSession[]   @relation("DeviceSessions")
+  sessions           EmployeeSession[]       @relation("DeviceSessions")
   syncQueue          PosSyncQueue[]
+  instructions       PosDeviceInstruction[]  // Remote instructions for this device
 
   @@index([storeId])
   @@index([deviceCode])
@@ -999,6 +1000,36 @@ model PosDevice {
   @@index([isOnline])
   @@index([lastSyncAt])
   @@map("pos_devices")
+}
+
+model PosDeviceInstruction {
+  id              String   @id @default(cuid())
+  deviceId        String
+  device          PosDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  
+  instructionType String   // "SYNC", "RESTART", "UPDATE_CONFIG", "CLOSE_SHIFT", "PRINT_REPORT", "CLEAR_CACHE", "SHOW_MESSAGE", etc.
+  priority        String   @default("NORMAL") // "LOW", "NORMAL", "HIGH", "CRITICAL"
+  status          String   @default("PENDING") // "PENDING", "ACKNOWLEDGED", "COMPLETED", "FAILED", "CANCELLED"
+  
+  payload         Json?    // Additional data for the instruction
+  
+  // Tracking
+  createdBy       String?  // User who created the instruction
+  createdAt       DateTime @default(now())
+  acknowledgedAt  DateTime?
+  completedAt     DateTime?
+  failedAt        DateTime?
+  
+  result          Json?    // Result data from device execution
+  errorMessage    String?  // Error message if failed
+  
+  // Expiry
+  expiresAt       DateTime? // Instruction expires after this time
+  
+  @@index([deviceId, status])
+  @@index([deviceId, createdAt])
+  @@index([status, expiresAt])
+  @@map("pos_device_instructions")
 }
 
 // Enums

@@ -5,6 +5,20 @@ import { getTenantClient, getTenantClientForPOS } from "@/lib/tenant-context"
 import { validateToken, hasScope, TOKEN_SCOPES } from "@/lib/api-token"
 import { authenticatePosDevice } from "@/lib/pos-api-auth"
 
+// CORS headers for POS API
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-API-Key, X-Tenant-ID',
+}
+
+/**
+ * OPTIONS handler for CORS preflight
+ */
+export async function OPTIONS() {
+  return NextResponse.json({}, { headers: corsHeaders })
+}
+
 export async function GET(request: NextRequest) {
   try {
     let tenantId: string | null = null
@@ -23,7 +37,7 @@ export async function GET(request: NextRequest) {
       if (!queryTenantId) {
         return NextResponse.json(
           { error: 'tenantId query parameter is required for POS API key authentication' },
-          { status: 400 }
+          { status: 400, headers: corsHeaders }
         )
       }
 
@@ -32,7 +46,7 @@ export async function GET(request: NextRequest) {
       if (!auth.success) {
         return NextResponse.json(
           { error: auth.error || 'POS authentication failed' },
-          { status: auth.statusCode || 401 }
+          { status: auth.statusCode || 401, headers: corsHeaders }
         )
       }
 
@@ -52,7 +66,7 @@ export async function GET(request: NextRequest) {
         if (!tokenData) {
           return NextResponse.json(
             { error: 'Invalid or expired API token' },
-            { status: 401 }
+            { status: 401, headers: corsHeaders }
           )
         }
 
@@ -60,7 +74,7 @@ export async function GET(request: NextRequest) {
         if (!hasScope(tokenData.scope, TOKEN_SCOPES.SYNC_READ)) {
           return NextResponse.json(
             { error: 'Insufficient permissions. Token requires sync:read scope.' },
-            { status: 403 }
+            { status: 403, headers: corsHeaders }
           )
         }
 
@@ -68,7 +82,7 @@ export async function GET(request: NextRequest) {
         if (tokenData.tenant.status !== 'ACTIVE' && tokenData.tenant.status !== 'TRIAL') {
           return NextResponse.json(
             { error: 'Tenant account is not active' },
-            { status: 403 }
+            { status: 403, headers: corsHeaders }
           )
         }
 
@@ -83,7 +97,7 @@ export async function GET(request: NextRequest) {
         if (!session?.user?.id) {
           return NextResponse.json(
             { error: 'Unauthorized. Provide X-API-Key header (POS), Bearer token, or authenticate with a session.' },
-            { status: 401 }
+            { status: 401, headers: corsHeaders }
           )
         }
 
@@ -93,7 +107,7 @@ export async function GET(request: NextRequest) {
         if (!tenantId) {
           return NextResponse.json(
             { error: 'No tenant selected' },
-            { status: 400 }
+            { status: 400, headers: corsHeaders }
           )
         }
 
@@ -115,7 +129,15 @@ export async function GET(request: NextRequest) {
       include: {
         variants: true,
         variantDimensions: true,
-        variantCombinations: true,
+        variantCombinations: {
+          include: {
+            options: {
+              include: {
+                option: true, // Include the actual VariantOption details
+              },
+            },
+          },
+        },
       },
     });
 
@@ -132,17 +154,60 @@ export async function GET(request: NextRequest) {
       where: { updatedAt: { gt: dateFilter } },
     });
 
-  const employees = await tenantDb.employee.findMany({
-      where: { updatedAt: { gt: dateFilter } },
+    const paymentMethods = await tenantDb.paymentMethod.findMany({
+      where: { 
+        updatedAt: { gt: dateFilter },
+        isActive: true, // Only active payment methods
+      },
+    });
+
+    // Only sync employees with "Cashier" role
+    // Note: Using OR condition to include employees with roleRef.name = "Cashier" OR role = "Cashier" (old field)
+    const employees = await tenantDb.employee.findMany({
+      where: { 
+        updatedAt: { gt: dateFilter },
+        isActive: true, // Only active employees
+        OR: [
+          {
+            roleRef: {
+              name: "Cashier"
+            }
+          },
+          {
+            // Fallback: employees without roleRef but with old role field
+            roleId: null,
+            role: "Cashier"
+          }
+        ]
+      },
+      include: {
+        roleRef: {
+          select: {
+            id: true,
+            name: true,
+            description: true
+          }
+        }
+      }
     }); 
 
     console.log("Sync master data fetched successfully");
-    console.log("Categories:", categories);
-    console.log("Products:", products);
-    console.log("Variant Templates:", variantTemplates);
-    console.log("Customers:", customers);
-    console.log("Inventory Records:", inventory);
-    console.log("Employees:", employees);
+    console.log("Date filter:", dateFilter);
+    console.log("Categories:", categories.length);
+    console.log("Products:", products.length);
+    console.log("Variant Templates:", variantTemplates.length);
+    console.log("Customers:", customers.length);
+    console.log("Inventory Records:", inventory.length);
+    console.log("Payment Methods:", paymentMethods.length);
+    console.log("Employees (Cashiers):", employees.length);
+    console.log("Employee details:", employees.map((e: any) => ({
+      id: e.id,
+      name: `${e.firstName} ${e.lastName}`,
+      role: e.role,
+      roleRef: e.roleRef?.name,
+      isActive: e.isActive,
+      updatedAt: e.updatedAt
+    })));
     
 
     return NextResponse.json({
@@ -151,12 +216,13 @@ export async function GET(request: NextRequest) {
       variantTemplates,
       customers,
       inventory,
+      paymentMethods,
       employees,
       lastSync: new Date().toISOString(),
       authMethod, // Include for debugging purposes
-    });
+    }, { headers: corsHeaders });
   } catch (err) {
     console.error("Sync master error", err);
-    return NextResponse.json({ error: "Server error" }, { status: 500 });
+    return NextResponse.json({ error: "Server error" }, { status: 500, headers: corsHeaders });
   }
 }

@@ -39,6 +39,7 @@ import {
   IconFolderOpen,
   IconCheckbox,
   IconClipboardList,
+  IconShoppingCart,
 } from "@tabler/icons-react"
 import { useLocaleContext } from './locale-provider'
 
@@ -155,10 +156,15 @@ const data = {
       moduleId: "inventory-management"
     },
     {
-      title: "Pos Orders",
-      url: "/dashboard/orders",
-      icon: IconReceipt,
-      moduleId: "order-management"
+      title: "Point of Sale",
+      icon: IconShoppingCart,
+      moduleId: "pos-management",
+      items: [
+        {
+          title: "Orders",
+          url: "/dashboard/orders",
+        },
+      ],
     },
     {
       title: "Appointments",

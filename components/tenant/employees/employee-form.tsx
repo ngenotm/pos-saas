@@ -5,6 +5,7 @@ import { useLocaleContext } from "@/components/locale-provider"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
   DialogContent,
@@ -29,11 +30,24 @@ interface Employee {
   lastName: string
   email: string | null
   phone: string | null
+  roleId: string | null
   role: string
   hourlyRate: number | null
   isActive: boolean
   hiredAt: string | null
   allowedStoreIds: string[]
+  // PIN Authentication
+  pin: string | null
+  pinSalt: string | null
+  pinAttempts: number
+  pinLockedUntil: string | null
+  // POS Permissions
+  canProcessRefunds: boolean
+  canApplyDiscounts: boolean
+  canOpenCashDrawer: boolean
+  canVoidOrders: boolean
+  canAccessReports: boolean
+  maxDiscountPercent: number | null
   createdAt: string
   updatedAt: string
 }
@@ -43,11 +57,21 @@ interface EmployeeFormData {
   lastName: string
   email: string
   phone: string
+  roleId: string
   role: string
   hourlyRate: string
   hiredAt: string
   isActive: boolean
   allowedStoreIds: string[]
+  // PIN Authentication
+  pin: string
+  // POS Permissions
+  canProcessRefunds: boolean
+  canApplyDiscounts: boolean
+  canOpenCashDrawer: boolean
+  canVoidOrders: boolean
+  canAccessReports: boolean
+  maxDiscountPercent: string
 }
 
 interface EmployeeFormProps {
@@ -89,11 +113,21 @@ export function EmployeeForm({ employee, isOpen, onClose, onSuccess }: EmployeeF
     lastName: "",
     email: "",
     phone: "",
+    roleId: "",
     role: "",
     hourlyRate: "",
     hiredAt: "",
     isActive: true,
     allowedStoreIds: [],
+    // PIN Authentication
+    pin: "",
+    // POS Permissions
+    canProcessRefunds: false,
+    canApplyDiscounts: true,
+    canOpenCashDrawer: true,
+    canVoidOrders: false,
+    canAccessReports: false,
+    maxDiscountPercent: "",
   })
 
   // Handle client-side mounting
@@ -135,11 +169,21 @@ export function EmployeeForm({ employee, isOpen, onClose, onSuccess }: EmployeeF
           lastName: employee.lastName,
           email: employee.email || "",
           phone: employee.phone || "",
+          roleId: employee.roleId || "",
           role: employee.role,
           hourlyRate: employee.hourlyRate?.toString() || "",
           hiredAt: formatDate(employee.hiredAt),
           isActive: employee.isActive,
           allowedStoreIds: employee.allowedStoreIds || [],
+          // PIN Authentication
+          pin: "", // Don't populate PIN for security
+          // POS Permissions
+          canProcessRefunds: employee.canProcessRefunds || false,
+          canApplyDiscounts: employee.canApplyDiscounts ?? true,
+          canOpenCashDrawer: employee.canOpenCashDrawer ?? true,
+          canVoidOrders: employee.canVoidOrders || false,
+          canAccessReports: employee.canAccessReports || false,
+          maxDiscountPercent: employee.maxDiscountPercent?.toString() || "",
         })
       } else {
         setFormData({
@@ -147,11 +191,21 @@ export function EmployeeForm({ employee, isOpen, onClose, onSuccess }: EmployeeF
           lastName: "",
           email: "",
           phone: "",
+          roleId: "",
           role: "",
           hourlyRate: "",
           hiredAt: "",
           isActive: true,
           allowedStoreIds: [],
+          // PIN Authentication
+          pin: "",
+          // POS Permissions
+          canProcessRefunds: false,
+          canApplyDiscounts: true,
+          canOpenCashDrawer: true,
+          canVoidOrders: false,
+          canAccessReports: false,
+          maxDiscountPercent: "",
         })
       }
     }
@@ -392,7 +446,13 @@ export function EmployeeForm({ employee, isOpen, onClose, onSuccess }: EmployeeF
                 onValueChange={(value) => {
                   // Prevent selection of placeholder values
                   if (value !== '__loading__' && value !== '__no_roles__') {
-                    setFormData({ ...formData, role: value })
+                    // Find the selected role to get its ID
+                    const selectedRole = roles.find(r => r.name === value)
+                    setFormData({ 
+                      ...formData, 
+                      role: value,
+                      roleId: selectedRole?.id || ""
+                    })
                   }
                 }}
               >
@@ -422,6 +482,156 @@ export function EmployeeForm({ employee, isOpen, onClose, onSuccess }: EmployeeF
                   )}
                 </SelectContent>
               </Select>
+            </div>
+
+            {/* PIN for POS */}
+            <div className="grid gap-2">
+              <Label htmlFor="pin">
+                {t('employees.form.pin') || 'POS PIN'}
+              </Label>
+              <Input
+                id="pin"
+                type="password"
+                value={formData.pin}
+                onChange={(e) => {
+                  // Only allow digits and limit to 6 characters
+                  const value = e.target.value.replace(/\D/g, '').slice(0, 6)
+                  setFormData({ ...formData, pin: value })
+                }}
+                placeholder={t('employees.form.pinPlaceholder') || '4-6 digit PIN'}
+                maxLength={6}
+              />
+              <p className="text-xs text-muted-foreground">
+                {t('employees.form.pinHelp') || 'Optional 4-6 digit PIN for POS authentication. Leave empty to keep current PIN.'}
+              </p>
+            </div>
+
+            {/* POS Permissions Section */}
+            <div className="space-y-3 pt-2">
+              <Label className="text-base font-semibold">
+                {t('employees.form.posPermissions') || 'POS Permissions'}
+              </Label>
+              
+              <div className="space-y-3 pl-4 border-l-2 border-muted">
+                {/* Can Process Refunds */}
+                <div className="flex items-center space-x-2">
+                  <Checkbox
+                    id="canProcessRefunds"
+                    checked={formData.canProcessRefunds}
+                    onCheckedChange={(checked) =>
+                      setFormData({ ...formData, canProcessRefunds: checked === true })
+                    }
+                  />
+                  <div className="grid gap-1.5 leading-none">
+                    <Label htmlFor="canProcessRefunds" className="text-sm font-normal cursor-pointer">
+                      {t('employees.form.canProcessRefunds') || 'Can Process Refunds'}
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      {t('employees.form.canProcessRefundsHelp') || 'Allow employee to process customer refunds'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Can Apply Discounts */}
+                <div className="flex items-center space-x-2">
+                  <Checkbox
+                    id="canApplyDiscounts"
+                    checked={formData.canApplyDiscounts}
+                    onCheckedChange={(checked) =>
+                      setFormData({ ...formData, canApplyDiscounts: checked === true })
+                    }
+                  />
+                  <div className="grid gap-1.5 leading-none">
+                    <Label htmlFor="canApplyDiscounts" className="text-sm font-normal cursor-pointer">
+                      {t('employees.form.canApplyDiscounts') || 'Can Apply Discounts'}
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      {t('employees.form.canApplyDiscountsHelp') || 'Allow employee to apply discounts'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Max Discount Percent */}
+                {formData.canApplyDiscounts && (
+                  <div className="grid gap-2 pl-6">
+                    <Label htmlFor="maxDiscountPercent" className="text-sm">
+                      {t('employees.form.maxDiscountPercent') || 'Max Discount %'}
+                    </Label>
+                    <Input
+                      id="maxDiscountPercent"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max="100"
+                      value={formData.maxDiscountPercent}
+                      onChange={(e) =>
+                        setFormData({ ...formData, maxDiscountPercent: e.target.value })
+                      }
+                      placeholder={t('employees.form.maxDiscountPlaceholder') || 'e.g., 15.00'}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      {t('employees.form.maxDiscountHelp') || 'Leave empty for unlimited discount permission'}
+                    </p>
+                  </div>
+                )}
+
+                {/* Can Open Cash Drawer */}
+                <div className="flex items-center space-x-2">
+                  <Checkbox
+                    id="canOpenCashDrawer"
+                    checked={formData.canOpenCashDrawer}
+                    onCheckedChange={(checked) =>
+                      setFormData({ ...formData, canOpenCashDrawer: checked === true })
+                    }
+                  />
+                  <div className="grid gap-1.5 leading-none">
+                    <Label htmlFor="canOpenCashDrawer" className="text-sm font-normal cursor-pointer">
+                      {t('employees.form.canOpenCashDrawer') || 'Can Open Cash Drawer'}
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      {t('employees.form.canOpenCashDrawerHelp') || 'Allow employee to open cash drawer manually'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Can Void Orders */}
+                <div className="flex items-center space-x-2">
+                  <Checkbox
+                    id="canVoidOrders"
+                    checked={formData.canVoidOrders}
+                    onCheckedChange={(checked) =>
+                      setFormData({ ...formData, canVoidOrders: checked === true })
+                    }
+                  />
+                  <div className="grid gap-1.5 leading-none">
+                    <Label htmlFor="canVoidOrders" className="text-sm font-normal cursor-pointer">
+                      {t('employees.form.canVoidOrders') || 'Can Void Orders'}
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      {t('employees.form.canVoidOrdersHelp') || 'Allow employee to void/cancel orders'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Can Access Reports */}
+                <div className="flex items-center space-x-2">
+                  <Checkbox
+                    id="canAccessReports"
+                    checked={formData.canAccessReports}
+                    onCheckedChange={(checked) =>
+                      setFormData({ ...formData, canAccessReports: checked === true })
+                    }
+                  />
+                  <div className="grid gap-1.5 leading-none">
+                    <Label htmlFor="canAccessReports" className="text-sm font-normal cursor-pointer">
+                      {t('employees.form.canAccessReports') || 'Can Access Reports'}
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      {t('employees.form.canAccessReportsHelp') || 'Allow employee to view sales reports'}
+                    </p>
+                  </div>
+                </div>
+              </div>
             </div>
 
             {/* Hourly Rate */}

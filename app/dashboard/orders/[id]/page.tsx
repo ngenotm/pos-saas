@@ -326,15 +326,15 @@ export default function OrderDetailsPage() {
                     <TableRow key={item.id}>
                       <TableCell>
                         <div>
-                          <p className="font-medium">{item.product.name}</p>
+                          <p className="font-medium">{item.product?.name || "Unknown Product"}</p>
                           <p className="text-sm text-muted-foreground">
-                            SKU: {item.variantCombination?.sku || item.product.sku}
+                            SKU: {item.variantCombination?.sku || item.product?.sku || "N/A"}
                           </p>
                           {item.variantCombination && item.variantCombination.options.length > 0 && (
                             <p className="text-xs text-muted-foreground mt-1">
                               {item.variantCombination.options.map((opt) => (
-                                <span key={opt.option.template.name} className="mr-2">
-                                  {opt.option.template.name}: {opt.option.value}
+                                <span key={opt.option?.template?.name || opt.option?.value} className="mr-2">
+                                  {opt.option?.template?.name}: {opt.option?.value}
                                 </span>
                               ))}
                             </p>
@@ -348,16 +348,16 @@ export default function OrderDetailsPage() {
                       </TableCell>
                       <TableCell className="text-center">{item.quantity}</TableCell>
                       <TableCell className="text-right">
-                        ${item.price.toFixed(2)}
+                        ${Number(item.price).toFixed(2)}
                       </TableCell>
                       <TableCell className="text-right">
-                        ${item.tax.toFixed(2)}
+                        ${Number(item.tax).toFixed(2)}
                       </TableCell>
                       <TableCell className="text-right">
-                        {item.discount > 0 ? `-$${item.discount.toFixed(2)}` : "-"}
+                        {item.discount > 0 ? `-$${Number(item.discount).toFixed(2)}` : "-"}
                       </TableCell>
                       <TableCell className="text-right font-medium">
-                        ${item.subtotal.toFixed(2)}
+                        ${Number(item.subtotal).toFixed(2)}
                       </TableCell>
                     </TableRow>
                   ))}
@@ -370,28 +370,28 @@ export default function OrderDetailsPage() {
               <div className="space-y-2 max-w-sm ml-auto">
                 <div className="flex justify-between text-sm">
                   <span className="text-muted-foreground">Subtotal</span>
-                  <span>${order.subtotal.toFixed(2)}</span>
+                  <span>${Number(order.subtotal).toFixed(2)}</span>
                 </div>
                 <div className="flex justify-between text-sm">
                   <span className="text-muted-foreground">Tax</span>
-                  <span>${order.tax.toFixed(2)}</span>
+                  <span>${Number(order.tax).toFixed(2)}</span>
                 </div>
                 {order.discount > 0 && (
                   <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">Discount</span>
-                    <span className="text-red-600">-${order.discount.toFixed(2)}</span>
+                    <span className="text-red-600">-${Number(order.discount).toFixed(2)}</span>
                   </div>
                 )}
                 {order.tip > 0 && (
                   <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">Tip</span>
-                    <span>${order.tip.toFixed(2)}</span>
+                    <span>${Number(order.tip).toFixed(2)}</span>
                   </div>
                 )}
                 <Separator />
                 <div className="flex justify-between font-bold text-lg">
                   <span>Total</span>
-                  <span>${order.total.toFixed(2)}</span>
+                  <span>${Number(order.total).toFixed(2)}</span>
                 </div>
               </div>
             </CardContent>
@@ -418,14 +418,14 @@ export default function OrderDetailsPage() {
                     >
                       <div className="flex items-center gap-3">
                         <div className="p-2 bg-background rounded-full">
-                          {payment.paymentMethod.isCash ? (
+                          {payment.paymentMethod?.isCash ? (
                             <IconCash className="h-4 w-4" />
                           ) : (
                             <IconCreditCard className="h-4 w-4" />
                           )}
                         </div>
                         <div>
-                          <p className="font-medium">{payment.paymentMethod.name}</p>
+                          <p className="font-medium">{payment.paymentMethod?.name || "Unknown Payment Method"}</p>
                           <p className="text-sm text-muted-foreground">
                             {new Date(payment.createdAt).toLocaleString()}
                           </p>
@@ -437,7 +437,7 @@ export default function OrderDetailsPage() {
                         </div>
                       </div>
                       <div className="text-right">
-                        <p className="font-bold text-lg">${payment.amount.toFixed(2)}</p>
+                        <p className="font-bold text-lg">${Number(payment.amount).toFixed(2)}</p>
                         <Badge
                           variant={payment.paymentStatus === "COMPLETED" ? "default" : "secondary"}
                           className="text-xs"

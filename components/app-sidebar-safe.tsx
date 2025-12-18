@@ -164,13 +164,19 @@ const fallbackData = {
       ],
     },
     {
+      title: "Point of Sale",
+      icon: IconShoppingCart,
+      items: [
+        {
+          title: "Orders",
+          url: "/dashboard/orders",
+        },
+      ],
+    },
+    {
       title: "Sales & Orders",
       icon: IconReceipt,
       items: [
-        {
-          title: "Pos Orders",
-          url: "/dashboard/orders",
-        },
         {
           title: "Sales Orders",
           url: "/dashboard/sales-orders",
@@ -331,11 +337,7 @@ export function AppSidebarFallback({ user, ...props }: React.ComponentProps<type
           {
             title: "Stores",
             url: "/dashboard/stores",
-          },
-          {
-            title: "POS Devices",
-            url: "/dashboard/pos-devices",
-          },
+          }
         ],
       },
       {
@@ -425,13 +427,23 @@ export function AppSidebarFallback({ user, ...props }: React.ComponentProps<type
         ],
       },
       {
-        title: "Sales & Orders",
-        icon: IconReceipt,
+        title: "Point of Sale",
+        icon: IconShoppingCart,
         items: [
           {
             title: t('navigation.orders'),
             url: "/dashboard/orders",
           },
+          {
+            title: "POS Devices",
+            url: "/dashboard/pos-devices",
+          },
+        ],
+      },
+      {
+        title: "Sales & Orders",
+        icon: IconReceipt,
+        items: [
           {
             title: "Sales Orders",
             url: "/dashboard/sales-orders",
