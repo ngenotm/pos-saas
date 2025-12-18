@@ -37,6 +37,8 @@ interface SubscriptionInfo {
     id: string
     name: string
     status: string
+    actualStatus?: string
+    isActive?: boolean
     plan: string
     trialEndsAt: string | null
     isTrialMode: boolean
@@ -46,11 +48,16 @@ interface SubscriptionInfo {
   subscription: {
     id: string
     status: string
+    actualStatus?: string
     plan: string
     amount: number
     currency: string
     billingCycle: string
+    startDate?: string
+    endDate?: string
     nextBillingDate: string
+    isExpired?: boolean
+    daysUntilExpiry?: number
   } | null
 }
 
@@ -124,8 +131,61 @@ export function SubscriptionBanner() {
 
   const { tenant, subscription } = subscriptionInfo
 
-  // Don't show banner if tenant is already active with valid subscription
-  if (tenant.status === "ACTIVE" && subscription?.status === "ACTIVE") {
+  // Check if subscription is actually expired based on dates (not just status)
+  const isSubscriptionExpired = subscription?.isExpired || 
+                                 (subscription?.endDate && new Date(subscription.endDate) < new Date()) ||
+                                 subscription?.status === 'EXPIRED'
+  
+  const isSubscriptionExpiringSoon = subscription?.daysUntilExpiry && 
+                                      subscription.daysUntilExpiry > 0 && 
+                                      subscription.daysUntilExpiry <= 7
+
+  // Check effective tenant status (calculated from API)
+  const isTenantActive = tenant.isActive !== false && 
+                         (tenant.status === "ACTIVE" || tenant.status === "TRIAL")
+  
+  const isTenantSuspended = tenant.status === "SUSPENDED" || 
+                            tenant.status === "CANCELLED" ||
+                            tenant.isActive === false
+
+  // Show critical banner if tenant is suspended
+  if (isTenantSuspended) {
+    return (
+      <div className="bg-destructive text-destructive-foreground px-4 py-3">
+        <div className="container mx-auto flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <IconAlertCircle className="size-5" />
+            <div>
+              <p className="font-semibold">Account Suspended</p>
+              <p className="text-sm">
+                Your account has been suspended due to expired subscription. Please renew to restore access.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setShowPaymentDialog(true)}
+            >
+              <IconCreditCard className="mr-2 size-4" />
+              Renew Now
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setDismissed(true)}
+            >
+              <IconX className="size-4" />
+            </Button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // Don't show banner if tenant is active with valid (non-expired) subscription
+  if (isTenantActive && subscription?.status === "ACTIVE" && !isSubscriptionExpired && !isSubscriptionExpiringSoon) {
     return null
   }
 
@@ -203,6 +263,78 @@ export function SubscriptionBanner() {
         </div>
       )
     }
+  }
+
+  // Show subscription expired warning
+  if (isSubscriptionExpired) {
+    return (
+      <div className="bg-destructive text-destructive-foreground px-4 py-3">
+        <div className="container mx-auto flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <IconAlertCircle className="size-5" />
+            <div>
+              <p className="font-semibold">Subscription Expired</p>
+              <p className="text-sm">
+                Your subscription has ended{subscription?.endDate ? ` on ${new Date(subscription.endDate).toLocaleDateString()}` : ''}. Renew now to continue using the service.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setShowPaymentDialog(true)}
+            >
+              <IconCreditCard className="mr-2 size-4" />
+              Renew Subscription
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setDismissed(true)}
+            >
+              <IconX className="size-4" />
+            </Button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  // Show subscription expiring soon warning
+  if (isSubscriptionExpiringSoon && subscription) {
+    return (
+      <div className="bg-orange-500 text-white px-4 py-3">
+        <div className="container mx-auto flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <IconAlertCircle className="size-5" />
+            <div>
+              <p className="font-semibold">Subscription Expiring Soon</p>
+              <p className="text-sm">
+                Your subscription expires in {subscription.daysUntilExpiry} day{subscription.daysUntilExpiry !== 1 ? 's' : ''}. Renew now to avoid service interruption.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setShowPaymentDialog(true)}
+            >
+              <IconCreditCard className="mr-2 size-4" />
+              Renew Now
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setDismissed(true)}
+            >
+              <IconX className="size-4" />
+            </Button>
+          </div>
+        </div>
+      </div>
+    )
   }
 
   return (

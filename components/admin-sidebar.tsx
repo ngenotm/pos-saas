@@ -41,6 +41,11 @@ const navItems = [
     icon: IconUsers,
   },
   {
+    title: "Payments",
+    url: "/admin/payments",
+    icon: IconCreditCard,
+  },
+  {
     title: "Subscriptions",
     url: "/admin/subscriptions",
     icon: IconCreditCard,

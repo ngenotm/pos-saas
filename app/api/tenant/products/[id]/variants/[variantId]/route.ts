@@ -6,7 +6,7 @@ import { getTenantClient } from "@/lib/tenant-context"
 // GET - Get a specific variant
 export async function GET(
   req: Request,
-  { params }: { params: Promise<{ productId: string; variantId: string }> }
+  { params }: { params: Promise<{ id: string; variantId: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -28,7 +28,7 @@ export async function GET(
       )
     }
 
-    const { productId, variantId } = await params
+    const { id: productId, variantId } = await params
     const tenantDb = await getTenantClient(session.user.id, tenantId)
 
     const variant = await tenantDb.productVariant.findFirst({
@@ -63,7 +63,7 @@ export async function GET(
 // PUT - Update a variant
 export async function PUT(
   req: Request,
-  { params }: { params: Promise<{ productId: string; variantId: string }> }
+  { params }: { params: Promise<{ id: string; variantId: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -99,7 +99,7 @@ export async function PUT(
       )
     }
 
-    const { productId, variantId } = await params
+    const { id: productId, variantId } = await params
     const tenantDb = await getTenantClient(session.user.id, tenantId)
 
     // Check if variant exists
@@ -166,7 +166,7 @@ export async function PUT(
 // DELETE - Delete a variant
 export async function DELETE(
   req: Request,
-  { params }: { params: Promise<{ productId: string; variantId: string }> }
+  { params }: { params: Promise<{ id: string; variantId: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -188,7 +188,7 @@ export async function DELETE(
       )
     }
 
-    const { productId, variantId } = await params
+    const { id: productId, variantId } = await params
     const tenantDb = await getTenantClient(session.user.id, tenantId)
 
     // Check if variant exists

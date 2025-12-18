@@ -678,14 +678,26 @@ export default function InventoryPage() {
                   <TableCell>
                     <div>
                       <div className="font-medium">{transaction.product?.name}</div>
-                      <div className="text-sm text-muted-foreground">{transaction.product?.sku}</div>
+                      <div className="text-sm text-muted-foreground">
+                        SKU: {transaction.product?.sku}
+                      </div>
                       {transaction.variantCombination && (
-                        <div className="flex flex-wrap gap-1 mt-1">
-                          {transaction.variantCombination.options.map((opt, idx) => (
-                            <Badge key={idx} variant="secondary" className="text-xs">
-                              {opt.option.value}
-                            </Badge>
-                          ))}
+                        <div className="mt-1 space-y-1">
+                          <div className="flex flex-wrap gap-1">
+                            {transaction.variantCombination.options
+                              .sort((a, b) => a.option.displayOrder - b.option.displayOrder)
+                              .map((opt, idx) => (
+                                <Badge key={idx} variant="secondary" className="text-xs">
+                                  {opt.option.template.name}: {opt.option.value}
+                                </Badge>
+                              ))}
+                          </div>
+                          <div className="text-xs text-muted-foreground">
+                            Variant SKU: {transaction.variantCombination.sku}
+                          </div>
+                          <div className="text-xs text-muted-foreground font-mono">
+                            ID: {transaction.variantCombinationId}
+                          </div>
                         </div>
                       )}
                     </div>

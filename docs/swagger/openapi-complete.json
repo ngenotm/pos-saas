@@ -1,0 +1,1244 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "POS SaaS API Documentation",
+    "version": "1.0.0",
+    "description": "Comprehensive API documentation for POS SaaS multi-tenant system with role-based access control",
+    "contact": {
+      "name": "API Support",
+      "email": "support@possaas.com"
+    },
+    "license": {
+      "name": "MIT",
+      "url": "https://opensource.org/licenses/MIT"
+    }
+  },
+  "servers": [
+    {
+      "url": "http://localhost:3000",
+      "description": "Development server"
+    },
+    {
+      "url": "https://api.possaas.com",
+      "description": "Production server"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Authentication",
+      "description": "User authentication and session management endpoints"
+    },
+    {
+      "name": "Permissions",
+      "description": "Role-based permission management"
+    },
+    {
+      "name": "Tenants",
+      "description": "Multi-tenant management operations"
+    },
+    {
+      "name": "Employees",
+      "description": "Employee management and role assignment"
+    },
+    {
+      "name": "Roles",
+      "description": "Role and permission module management"
+    },
+    {
+      "name": "Users",
+      "description": "User account management"
+    },
+    {
+      "name": "Stores",
+      "description": "Store location management"
+    },
+    {
+      "name": "Products",
+      "description": "Product catalog and inventory"
+    },
+    {
+      "name": "Customers",
+      "description": "Customer relationship management"
+    },
+    {
+      "name": "Orders",
+      "description": "Order processing and management"
+    }
+  ],
+  "paths": {
+    "/api/auth/permissions": {
+      "get": {
+        "tags": [
+          "Permissions"
+        ],
+        "summary": "Get user permissions",
+        "description": "Retrieves the authenticated user's role-based permissions for all modules in the current tenant",
+        "operationId": "getUserPermissions",
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "query",
+            "description": "Tenant ID (optional, defaults to current tenant)",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response with user permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "permissions": {
+                      "$ref": "#/components/schemas/UserPermissions"
+                    }
+                  }
+                },
+                "examples": {
+                  "adminPermissions": {
+                    "summary": "Admin user with full permissions",
+                    "value": {
+                      "success": true,
+                      "permissions": {
+                        "roleId": "cm123abc",
+                        "roleName": "Admin",
+                        "permissions": {
+                          "employees": {
+                            "canView": true,
+                            "canCreate": true,
+                            "canUpdate": true,
+                            "canDelete": true
+                          },
+                          "products": {
+                            "canView": true,
+                            "canCreate": true,
+                            "canUpdate": true,
+                            "canDelete": true
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "cashierPermissions": {
+                    "summary": "Cashier with limited permissions",
+                    "value": {
+                      "success": true,
+                      "permissions": {
+                        "roleId": "cm456def",
+                        "roleName": "Cashier",
+                        "permissions": {
+                          "orders": {
+                            "canView": true,
+                            "canCreate": true,
+                            "canUpdate": false,
+                            "canDelete": false
+                          },
+                          "products": {
+                            "canView": true,
+                            "canCreate": false,
+                            "canUpdate": false,
+                            "canDelete": false
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "404": {
+            "description": "Employee not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "example": "Employee not found"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/ServerError"
+          }
+        },
+        "security": [
+          {
+            "nextAuth": []
+          }
+        ]
+      }
+    },
+    "/api/tenant/current": {
+      "get": {
+        "tags": [
+          "Tenants"
+        ],
+        "summary": "Get current tenant",
+        "description": "Retrieves the current tenant information for the authenticated user",
+        "operationId": "getCurrentTenant",
+        "responses": {
+          "200": {
+            "description": "Successful response with tenant information",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tenant"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "404": {
+            "description": "Tenant not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "example": "Tenant not found"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "nextAuth": []
+          }
+        ]
+      }
+    },
+    "/api/tenant/employees": {
+      "get": {
+        "tags": [
+          "Employees"
+        ],
+        "summary": "List employees",
+        "description": "Retrieves a paginated list of employees for the current tenant",
+        "operationId": "listEmployees",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Page number",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 1,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Number of items per page",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 10,
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Search term for employee name or email",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response with employee list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "employees": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Employee"
+                      }
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "description": "Insufficient permissions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "example": "Insufficient permissions to view employees"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "nextAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Employees"
+        ],
+        "summary": "Create employee",
+        "description": "Creates a new employee in the current tenant",
+        "operationId": "createEmployee",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEmployeeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Employee created successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Employee"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          },
+          "403": {
+            "description": "Insufficient permissions to create employees"
+          }
+        },
+        "security": [
+          {
+            "nextAuth": []
+          }
+        ]
+      }
+    },
+    "/api/tenant/employees/{id}": {
+      "get": {
+        "tags": [
+          "Employees"
+        ],
+        "summary": "Get employee by ID",
+        "description": "Retrieves a single employee by ID",
+        "operationId": "getEmployee",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Employee"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          }
+        },
+        "security": [
+          {
+            "nextAuth": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "Employees"
+        ],
+        "summary": "Update employee",
+        "description": "Updates an existing employee",
+        "operationId": "updateEmployee",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateEmployeeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Employee updated successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Employee"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          }
+        },
+        "security": [
+          {
+            "nextAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Employees"
+        ],
+        "summary": "Delete employee",
+        "description": "Deletes an employee",
+        "operationId": "deleteEmployee",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Employee deleted successfully"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFoundError"
+          }
+        },
+        "security": [
+          {
+            "nextAuth": []
+          }
+        ]
+      }
+    },
+    "/api/tenant/roles": {
+      "get": {
+        "tags": [
+          "Roles"
+        ],
+        "summary": "List roles",
+        "description": "Retrieves all roles in the current tenant",
+        "operationId": "listRoles",
+        "responses": {
+          "200": {
+            "description": "Successful response with role list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Role"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/UnauthorizedError"
+          }
+        },
+        "security": [
+          {
+            "nextAuth": []
+          }
+        ]
+      }
+    },
+    "/api/tenant/stores": {
+      "get": {
+        "tags": [
+          "Stores"
+        ],
+        "summary": "List stores",
+        "description": "Retrieves a paginated list of stores for the current tenant",
+        "operationId": "listStores",
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "stores": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Store"
+                      }
+                    },
+                    "total": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "nextAuth": []
+          }
+        ]
+      }
+    },
+    "/api/tenant/customers": {
+      "get": {
+        "tags": [
+          "Customers"
+        ],
+        "summary": "List customers",
+        "description": "Retrieves a paginated list of customers",
+        "operationId": "listCustomers",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 10
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tenantId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "customers": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Customer"
+                      }
+                    },
+                    "pagination": {
+                      "$ref": "#/components/schemas/Pagination"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "nextAuth": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "nextAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "NextAuth session token"
+      },
+      "cookieAuth": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "next-auth.session-token",
+        "description": "NextAuth session cookie"
+      }
+    },
+    "schemas": {
+      "UserPermissions": {
+        "type": "object",
+        "description": "User's role-based permissions for all modules",
+        "properties": {
+          "roleId": {
+            "type": "string",
+            "description": "Role ID",
+            "example": "cm123abc"
+          },
+          "roleName": {
+            "type": "string",
+            "description": "Role name",
+            "example": "Admin"
+          },
+          "permissions": {
+            "type": "object",
+            "description": "Module permissions map",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ModulePermission"
+            }
+          }
+        },
+        "required": [
+          "roleId",
+          "roleName",
+          "permissions"
+        ]
+      },
+      "ModulePermission": {
+        "type": "object",
+        "description": "Permissions for a specific module",
+        "properties": {
+          "canView": {
+            "type": "boolean",
+            "description": "Can view/read module data"
+          },
+          "canCreate": {
+            "type": "boolean",
+            "description": "Can create new records"
+          },
+          "canUpdate": {
+            "type": "boolean",
+            "description": "Can update existing records"
+          },
+          "canDelete": {
+            "type": "boolean",
+            "description": "Can delete records"
+          }
+        },
+        "required": [
+          "canView",
+          "canCreate",
+          "canUpdate",
+          "canDelete"
+        ]
+      },
+      "Tenant": {
+        "type": "object",
+        "description": "Tenant organization information",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "cmii6tubt0003i4uuewct09yd"
+          },
+          "name": {
+            "type": "string",
+            "example": "Acme Corporation"
+          },
+          "slug": {
+            "type": "string",
+            "example": "acme-corp"
+          },
+          "domain": {
+            "type": "string",
+            "nullable": true,
+            "example": "acme.possaas.com"
+          },
+          "logo": {
+            "type": "string",
+            "nullable": true,
+            "example": "https://cdn.possaas.com/logos/acme.png"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "plan": {
+            "type": "string",
+            "enum": [
+              "FREE",
+              "STARTER",
+              "PROFESSIONAL",
+              "ENTERPRISE"
+            ],
+            "example": "PROFESSIONAL"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "SUSPENDED",
+              "CANCELLED"
+            ],
+            "example": "ACTIVE"
+          },
+          "maxUsers": {
+            "type": "integer",
+            "example": 50
+          },
+          "maxStores": {
+            "type": "integer",
+            "example": 10
+          },
+          "maxProducts": {
+            "type": "integer",
+            "example": 10000
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Employee": {
+        "type": "object",
+        "description": "Employee information",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Associated user account ID"
+          },
+          "firstName": {
+            "type": "string",
+            "example": "John"
+          },
+          "lastName": {
+            "type": "string",
+            "example": "Doe"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "example": "john.doe@acme.com"
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true,
+            "example": "+1234567890"
+          },
+          "roleId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "role": {
+            "type": "string",
+            "nullable": true,
+            "example": "MANAGER"
+          },
+          "roleDetails": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "hourlyRate": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true,
+            "example": 25.5
+          },
+          "isActive": {
+            "type": "boolean",
+            "default": true
+          },
+          "hiredAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CreateEmployeeRequest": {
+        "type": "object",
+        "description": "Request to create a new employee",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "User account ID to associate with employee"
+          },
+          "firstName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "lastName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "roleId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "hourlyRate": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true,
+            "minimum": 0
+          },
+          "hiredAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "firstName",
+          "lastName",
+          "email"
+        ]
+      },
+      "UpdateEmployeeRequest": {
+        "type": "object",
+        "description": "Request to update an employee",
+        "properties": {
+          "firstName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "lastName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "roleId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "hourlyRate": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true,
+            "minimum": 0
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Role": {
+        "type": "object",
+        "description": "User role with associated permissions",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "example": "Admin"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "example": "Full system administrator access"
+          },
+          "isActive": {
+            "type": "boolean",
+            "default": true
+          },
+          "isDefault": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether this is the default role for new employees"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Store": {
+        "type": "object",
+        "description": "Physical store location",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "example": "Main Store"
+          },
+          "address": {
+            "type": "string",
+            "nullable": true
+          },
+          "city": {
+            "type": "string",
+            "nullable": true
+          },
+          "state": {
+            "type": "string",
+            "nullable": true
+          },
+          "zipCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "country": {
+            "type": "string",
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "nullable": true
+          },
+          "taxRate": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true,
+            "example": 8.5
+          },
+          "isActive": {
+            "type": "boolean",
+            "default": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Customer": {
+        "type": "object",
+        "description": "Customer information",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "firstName": {
+            "type": "string"
+          },
+          "lastName": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "address": {
+            "type": "string",
+            "nullable": true
+          },
+          "city": {
+            "type": "string",
+            "nullable": true
+          },
+          "state": {
+            "type": "string",
+            "nullable": true
+          },
+          "zipCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "country": {
+            "type": "string",
+            "nullable": true
+          },
+          "loyaltyPoints": {
+            "type": "integer",
+            "default": 0
+          },
+          "totalSpent": {
+            "type": "number",
+            "format": "decimal",
+            "default": 0
+          },
+          "visitCount": {
+            "type": "integer",
+            "default": 0
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "isActive": {
+            "type": "boolean",
+            "default": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Pagination": {
+        "type": "object",
+        "description": "Pagination information",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "example": 1
+          },
+          "limit": {
+            "type": "integer",
+            "example": 10
+          },
+          "total": {
+            "type": "integer",
+            "description": "Total number of items",
+            "example": 100
+          },
+          "totalPages": {
+            "type": "integer",
+            "description": "Total number of pages",
+            "example": 10
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "Whether there are more pages",
+            "example": true
+          }
+        }
+      }
+    },
+    "responses": {
+      "UnauthorizedError": {
+        "description": "Authentication required",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "error": {
+                  "type": "string",
+                  "example": "Unauthorized"
+                }
+              }
+            }
+          }
+        }
+      },
+      "NotFoundError": {
+        "description": "Resource not found",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "error": {
+                  "type": "string",
+                  "example": "Not found"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ValidationError": {
+        "description": "Invalid request parameters",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "error": {
+                  "type": "string",
+                  "example": "Validation failed"
+                },
+                "details": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "ServerError": {
+        "description": "Internal server error",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "error": {
+                  "type": "string",
+                  "example": "Internal server error"
+                },
+                "details": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "security": [
+    {
+      "nextAuth": []
+    },
+    {
+      "cookieAuth": []
+    }
+  ]
+}

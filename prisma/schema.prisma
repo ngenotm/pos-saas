@@ -22,12 +22,13 @@ model User {
   isActive      Boolean   @default(true)
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
-  
-  accounts      Account[]
-  sessions      Session[]
-  tenantMembers TenantMember[]
-  createdTenants Tenant[] @relation("TenantOwner")
-  
+
+  accounts       Account[]
+  sessions       Session[]
+  tenantMembers  TenantMember[]
+  createdTenants Tenant[]       @relation("TenantOwner")
+  apiTokens      ApiToken[]
+
   @@map("users")
 }
 
@@ -71,80 +72,103 @@ model VerificationToken {
 }
 
 model DatabaseServer {
-  id              String       @id @default(cuid())
-  name            String       // e.g., "Starter Server US-East"
-  identifier      String       @unique // e.g., "pg-starter-us-east"
-  host            String       // Database host
-  port            Int          @default(5432)
-  username        String       // Database user
-  password        String       // Database password (encrypted in production)
-  
+  id         String @id @default(cuid())
+  name       String // e.g., "Starter Server US-East"
+  identifier String @unique // e.g., "pg-starter-us-east"
+  host       String // Database host
+  port       Int    @default(5432)
+  username   String // Database user
+  password   String // Database password (encrypted in production)
+
   // Capacity & Limits
-  maxDatabases    Int?         @default(100)
-  currentDatabases Int         @default(0)
-  
+  maxDatabases     Int? @default(100)
+  currentDatabases Int  @default(0)
+
   // Plan Assignment
-  allowedPlans    String[]     // ["STARTER"] or ["PROFESSIONAL", "ENTERPRISE"]
-  
+  allowedPlans String[] // ["STARTER"] or ["PROFESSIONAL", "ENTERPRISE"]
+
   // Status
-  isActive        Boolean      @default(true)
-  isDefault       Boolean      @default(false) // Default server for a plan
-  region          String?      // e.g., "us-east-1", "eu-west-1"
-  
+  isActive  Boolean @default(true)
+  isDefault Boolean @default(false) // Default server for a plan
+  region    String? // e.g., "us-east-1", "eu-west-1"
+
   // Metadata
-  description     String?
-  createdAt       DateTime     @default(now())
-  updatedAt       DateTime     @updatedAt
-  
-  tenants         Tenant[]
-  
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenants Tenant[]
+
   @@index([identifier])
   @@index([isActive])
   @@map("database_servers")
 }
 
 model Tenant {
-  id              String       @id @default(cuid())
-  name            String
-  slug            String       @unique
-  domain          String?      @unique
-  logo            String?
-  description     String?
-  
+  id          String  @id @default(cuid())
+  name        String
+  slug        String  @unique
+  domain      String? @unique
+  logo        String?
+  description String?
+
   // Database connection
-  databaseServerId String?     // Link to DatabaseServer
-  databaseName    String       @unique
-  databaseUrl     String       @unique // Full connection URL (generated)
-  
+  databaseServerId String? // Link to DatabaseServer
+  databaseName     String  @unique
+  databaseUrl      String  @unique // Full connection URL (generated)
+
   // Subscription & Status
-  plan            PlanType     @default(STARTER)
-  status          TenantStatus @default(TRIAL)
-  trialEndsAt     DateTime?
-  subscriptionId  String?
-  
+  plan           PlanType     @default(STARTER)
+  status         TenantStatus @default(TRIAL)
+  trialEndsAt    DateTime?
+  subscriptionId String?
+
   // Settings
-  settings        Json?
-  features        Json?
-  
+  settings Json?
+  features Json?
+
   // Metadata
-  ownerId         String
-  maxUsers        Int          @default(5)
-  maxStores       Int          @default(1)
-  maxProducts     Int          @default(100)
-  
-  createdAt       DateTime     @default(now())
-  updatedAt       DateTime     @updatedAt
-  
-  owner           User           @relation("TenantOwner", fields: [ownerId], references: [id])
-  databaseServer  DatabaseServer? @relation(fields: [databaseServerId], references: [id])
-  members         TenantMember[]
-  subscriptions   Subscription[]
-  
+  ownerId     String
+  maxUsers    Int    @default(5)
+  maxStores   Int    @default(1)
+  maxProducts Int    @default(100)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner          User            @relation("TenantOwner", fields: [ownerId], references: [id])
+  databaseServer DatabaseServer? @relation(fields: [databaseServerId], references: [id])
+  members        TenantMember[]
+  subscriptions  Subscription[]
+  payments       Payment[]
+  apiTokens      ApiToken[]
+
   @@index([slug])
   @@index([ownerId])
   @@index([status])
   @@index([databaseServerId])
   @@map("tenants")
+}
+
+model ApiToken {
+  id         String    @id @default(cuid())
+  name       String // Descriptive name for the token (e.g., "POS Terminal 1")
+  token      String    @unique // Hashed token value
+  tenantId   String
+  userId     String // User who created the token
+  scope      String    @default("sync:read") // Permissions scope (e.g., "sync:read", "sync:write")
+  expiresAt  DateTime? // Optional expiration date
+  lastUsedAt DateTime? // Track last usage
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([userId])
+  @@index([token])
+  @@map("api_tokens")
 }
 
 model TenantMember {
@@ -159,8 +183,8 @@ model TenantMember {
   createdAt DateTime     @default(now())
   updatedAt DateTime     @updatedAt
 
-  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  user      User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([tenantId, userId])
   @@index([tenantId])
@@ -169,48 +193,82 @@ model TenantMember {
 }
 
 model Subscription {
-  id                String             @id @default(cuid())
-  tenantId          String
-  plan              PlanType
-  status            SubscriptionStatus @default(ACTIVE)
-  
+  id       String             @id @default(cuid())
+  tenantId String
+  plan     PlanType
+  status   SubscriptionStatus @default(ACTIVE)
+
   // Pricing
-  amount            Decimal            @db.Decimal(10, 2)
-  currency          String             @default("USD")
-  billingCycle      BillingCycle       @default(MONTHLY)
-  
+  amount       Decimal      @db.Decimal(10, 2)
+  currency     String       @default("USD")
+  billingCycle BillingCycle @default(MONTHLY)
+
   // Dates
-  startDate         DateTime           @default(now())
-  endDate           DateTime?
-  nextBillingDate   DateTime?
-  cancelledAt       DateTime?
-  
+  startDate       DateTime  @default(now())
+  endDate         DateTime?
+  nextBillingDate DateTime?
+  cancelledAt     DateTime?
+
   // External IDs (for payment providers like Stripe)
-  stripeSubscriptionId String?         @unique
+  stripeSubscriptionId String? @unique
   stripeCustomerId     String?
-  
-  createdAt         DateTime           @default(now())
-  updatedAt         DateTime           @updatedAt
-  
-  tenant            Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
   @@index([tenantId])
   @@index([status])
   @@map("subscriptions")
 }
 
+model Payment {
+  id       String        @id @default(cuid())
+  orderId  String        @unique
+  tenantId String
+  amount   Decimal       @db.Decimal(10, 2)
+  currency String        @default("IDR")
+  status   PaymentStatus @default(PENDING)
+
+  // Payment details
+  paymentMethod   String // MIDTRANS, CREDIT_CARD, etc
+  transactionId   String? // Midtrans transaction ID or Snap token
+  referenceNumber String? // Bank reference or external payment ID
+
+  // Midtrans specific
+  paymentType String? // credit_card, bank_transfer, gopay, etc
+  vaNumber    String? // Virtual account number if applicable
+
+  // Metadata
+  metadata Json? // Store additional data (plan, billingCycle, etc)
+
+  // Timestamps
+  paidAt    DateTime?
+  expiredAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([orderId])
+  @@index([status])
+  @@map("payments")
+}
+
 model AuditLog {
-  id          String   @id @default(cuid())
-  tenantId    String?
-  userId      String?
-  action      String
-  entity      String
-  entityId    String?
-  changes     Json?
-  ipAddress   String?
-  userAgent   String?
-  createdAt   DateTime @default(now())
-  
+  id        String   @id @default(cuid())
+  tenantId  String?
+  userId    String?
+  action    String
+  entity    String
+  entityId  String?
+  changes   Json?
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
   @@index([tenantId])
   @@index([userId])
   @@index([createdAt])
@@ -263,3 +321,11 @@ enum BillingCycle {
   YEARLY
 }
 
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  SUCCESS
+  FAILED
+  EXPIRED
+  CANCELLED
+}

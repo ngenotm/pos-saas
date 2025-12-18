@@ -7,7 +7,7 @@ import bcrypt from "bcryptjs"
 // PUT - Change user password
 export async function PUT(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -32,7 +32,7 @@ export async function PUT(
       )
     }
 
-    const userId = params.id
+    const userId = (await params).id
     const body = await req.json()
     const { newPassword } = body
 

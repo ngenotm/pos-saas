@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>POS Setup API Tester</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+        }
+        .subtitle {
+            color: #666;
+            margin-bottom: 30px;
+        }
+        .form-group {
+            margin-bottom: 20px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: 600;
+            color: #333;
+        }
+        input {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 14px;
+            box-sizing: border-box;
+        }
+        button {
+            background: #0070f3;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 4px;
+            font-size: 16px;
+            cursor: pointer;
+            width: 100%;
+        }
+        button:hover {
+            background: #0051cc;
+        }
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+        .result {
+            margin-top: 30px;
+            padding: 20px;
+            background: #f9f9f9;
+            border-radius: 4px;
+            display: none;
+        }
+        .result.success {
+            border-left: 4px solid #00c851;
+        }
+        .result.error {
+            border-left: 4px solid #ff4444;
+        }
+        .result h3 {
+            margin-top: 0;
+            color: #333;
+        }
+        pre {
+            background: #2d2d2d;
+            color: #f8f8f2;
+            padding: 15px;
+            border-radius: 4px;
+            overflow-x: auto;
+            font-size: 12px;
+        }
+        .summary {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 4px;
+            margin-bottom: 15px;
+        }
+        .summary-item {
+            margin: 8px 0;
+        }
+        .summary-label {
+            font-weight: 600;
+            color: #1976d2;
+        }
+        .loading {
+            text-align: center;
+            padding: 20px;
+        }
+        .spinner {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #0070f3;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔐 POS Setup API Tester</h1>
+        <p class="subtitle">Test the POS device setup endpoint</p>
+
+        <form id="setupForm">
+            <div class="form-group">
+                <label for="email">Email:</label>
+                <input type="email" id="email" placeholder="user@example.com" required>
+            </div>
+
+            <div class="form-group">
+                <label for="password">Password:</label>
+                <input type="password" id="password" placeholder="Enter password" required>
+            </div>
+
+            <div class="form-group">
+                <label for="deviceCode">Device Code:</label>
+                <input type="text" id="deviceCode" placeholder="POS-001" required>
+            </div>
+
+            <button type="submit" id="submitBtn">Test Setup Endpoint</button>
+        </form>
+
+        <div id="loading" class="loading" style="display: none;">
+            <div class="spinner"></div>
+            <p>Testing endpoint...</p>
+        </div>
+
+        <div id="result" class="result"></div>
+    </div>
+
+    <script>
+        const form = document.getElementById('setupForm');
+        const resultDiv = document.getElementById('result');
+        const loadingDiv = document.getElementById('loading');
+        const submitBtn = document.getElementById('submitBtn');
+
+        form.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            const email = document.getElementById('email').value;
+            const password = document.getElementById('password').value;
+            const deviceCode = document.getElementById('deviceCode').value;
+
+            // Show loading
+            loadingDiv.style.display = 'block';
+            resultDiv.style.display = 'none';
+            submitBtn.disabled = true;
+
+            try {
+                const response = await fetch('http://localhost:3000/api/pos/v1/auth/setup', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        email,
+                        password,
+                        deviceCode
+                    })
+                });
+
+                const data = await response.json();
+
+                // Hide loading
+                loadingDiv.style.display = 'none';
+                submitBtn.disabled = false;
+
+                // Show result
+                resultDiv.style.display = 'block';
+                
+                if (response.ok && data.success) {
+                    resultDiv.className = 'result success';
+                    const config = data.config;
+                    
+                    resultDiv.innerHTML = `
+                        <h3>✅ Success!</h3>
+                        <div class="summary">
+                            <div class="summary-item">
+                                <span class="summary-label">Tenant ID:</span> ${config.tenantId}
+                            </div>
+                            <div class="summary-item">
+                                <span class="summary-label">API Key:</span> ${config.apiKey.substring(0, 30)}...
+                            </div>
+                            <div class="summary-item">
+                                <span class="summary-label">Device:</span> ${config.device.deviceName} (${config.device.deviceCode})
+                            </div>
+                            <div class="summary-item">
+                                <span class="summary-label">Store:</span> ${config.store.name}
+                            </div>
+                            <div class="summary-item">
+                                <span class="summary-label">Employee:</span> ${config.employee.firstName} ${config.employee.lastName}
+                            </div>
+                            <div class="summary-item">
+                                <span class="summary-label">Device Permissions:</span> 
+                                Payment: ${config.permissions.allowPayment ? '✓' : '✗'}, 
+                                Refund: ${config.permissions.allowRefund ? '✓' : '✗'}, 
+                                Discount: ${config.permissions.allowDiscount ? '✓' : '✗'}, 
+                                Void: ${config.permissions.allowVoid ? '✓' : '✗'}
+                            </div>
+                            <div class="summary-item">
+                                <span class="summary-label">Employee Permissions:</span> 
+                                Refunds: ${config.permissions.canProcessRefunds ? '✓' : '✗'}, 
+                                Discounts: ${config.permissions.canApplyDiscounts ? '✓' : '✗'}, 
+                                Cash Drawer: ${config.permissions.canOpenCashDrawer ? '✓' : '✗'}, 
+                                Void: ${config.permissions.canVoidOrders ? '✓' : '✗'}
+                            </div>
+                        </div>
+                        <h4>Full Response:</h4>
+                        <pre>${JSON.stringify(data, null, 2)}</pre>
+                    `;
+                } else {
+                    resultDiv.className = 'result error';
+                    resultDiv.innerHTML = `
+                        <h3>❌ Error</h3>
+                        <p><strong>Status:</strong> ${response.status} ${response.statusText}</p>
+                        <p><strong>Message:</strong> ${data.error || 'Unknown error'}</p>
+                        ${data.details ? `<p><strong>Details:</strong> ${data.details}</p>` : ''}
+                        <h4>Full Response:</h4>
+                        <pre>${JSON.stringify(data, null, 2)}</pre>
+                    `;
+                }
+            } catch (error) {
+                loadingDiv.style.display = 'none';
+                submitBtn.disabled = false;
+                resultDiv.style.display = 'block';
+                resultDiv.className = 'result error';
+                resultDiv.innerHTML = `
+                    <h3>❌ Request Failed</h3>
+                    <p><strong>Error:</strong> ${error.message}</p>
+                    <p>Make sure your Next.js dev server is running on http://localhost:3000</p>
+                    <pre>${error.stack || error}</pre>
+                `;
+            }
+        });
+    </script>
+</body>
+</html>

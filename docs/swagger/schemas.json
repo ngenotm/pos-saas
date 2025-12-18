@@ -1,0 +1,465 @@
+{
+  "UserPermissions": {
+    "type": "object",
+    "description": "User's role-based permissions for all modules",
+    "properties": {
+      "roleId": {
+        "type": "string",
+        "description": "Role ID",
+        "example": "cm123abc"
+      },
+      "roleName": {
+        "type": "string",
+        "description": "Role name",
+        "example": "Admin"
+      },
+      "permissions": {
+        "type": "object",
+        "description": "Module permissions map",
+        "additionalProperties": {
+          "$ref": "#/components/schemas/ModulePermission"
+        }
+      }
+    },
+    "required": ["roleId", "roleName", "permissions"]
+  },
+  "ModulePermission": {
+    "type": "object",
+    "description": "Permissions for a specific module",
+    "properties": {
+      "canView": {
+        "type": "boolean",
+        "description": "Can view/read module data"
+      },
+      "canCreate": {
+        "type": "boolean",
+        "description": "Can create new records"
+      },
+      "canUpdate": {
+        "type": "boolean",
+        "description": "Can update existing records"
+      },
+      "canDelete": {
+        "type": "boolean",
+        "description": "Can delete records"
+      }
+    },
+    "required": ["canView", "canCreate", "canUpdate", "canDelete"]
+  },
+  "Tenant": {
+    "type": "object",
+    "description": "Tenant organization information",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid",
+        "example": "cmii6tubt0003i4uuewct09yd"
+      },
+      "name": {
+        "type": "string",
+        "example": "Acme Corporation"
+      },
+      "slug": {
+        "type": "string",
+        "example": "acme-corp"
+      },
+      "domain": {
+        "type": "string",
+        "nullable": true,
+        "example": "acme.possaas.com"
+      },
+      "logo": {
+        "type": "string",
+        "nullable": true,
+        "example": "https://cdn.possaas.com/logos/acme.png"
+      },
+      "description": {
+        "type": "string",
+        "nullable": true
+      },
+      "plan": {
+        "type": "string",
+        "enum": ["FREE", "STARTER", "PROFESSIONAL", "ENTERPRISE"],
+        "example": "PROFESSIONAL"
+      },
+      "status": {
+        "type": "string",
+        "enum": ["ACTIVE", "SUSPENDED", "CANCELLED"],
+        "example": "ACTIVE"
+      },
+      "maxUsers": {
+        "type": "integer",
+        "example": 50
+      },
+      "maxStores": {
+        "type": "integer",
+        "example": 10
+      },
+      "maxProducts": {
+        "type": "integer",
+        "example": 10000
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "updatedAt": {
+        "type": "string",
+        "format": "date-time"
+      }
+    }
+  },
+  "Employee": {
+    "type": "object",
+    "description": "Employee information",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "userId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "Associated user account ID"
+      },
+      "firstName": {
+        "type": "string",
+        "example": "John"
+      },
+      "lastName": {
+        "type": "string",
+        "example": "Doe"
+      },
+      "email": {
+        "type": "string",
+        "format": "email",
+        "example": "john.doe@acme.com"
+      },
+      "phone": {
+        "type": "string",
+        "nullable": true,
+        "example": "+1234567890"
+      },
+      "roleId": {
+        "type": "string",
+        "format": "uuid",
+        "nullable": true
+      },
+      "role": {
+        "type": "string",
+        "nullable": true,
+        "example": "MANAGER"
+      },
+      "roleDetails": {
+        "$ref": "#/components/schemas/Role"
+      },
+      "hourlyRate": {
+        "type": "number",
+        "format": "decimal",
+        "nullable": true,
+        "example": 25.50
+      },
+      "isActive": {
+        "type": "boolean",
+        "default": true
+      },
+      "hiredAt": {
+        "type": "string",
+        "format": "date-time",
+        "nullable": true
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "updatedAt": {
+        "type": "string",
+        "format": "date-time"
+      }
+    }
+  },
+  "CreateEmployeeRequest": {
+    "type": "object",
+    "description": "Request to create a new employee",
+    "properties": {
+      "userId": {
+        "type": "string",
+        "format": "uuid",
+        "description": "User account ID to associate with employee"
+      },
+      "firstName": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "lastName": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "email": {
+        "type": "string",
+        "format": "email"
+      },
+      "phone": {
+        "type": "string",
+        "nullable": true
+      },
+      "roleId": {
+        "type": "string",
+        "format": "uuid",
+        "nullable": true
+      },
+      "hourlyRate": {
+        "type": "number",
+        "format": "decimal",
+        "nullable": true,
+        "minimum": 0
+      },
+      "hiredAt": {
+        "type": "string",
+        "format": "date-time",
+        "nullable": true
+      }
+    },
+    "required": ["firstName", "lastName", "email"]
+  },
+  "UpdateEmployeeRequest": {
+    "type": "object",
+    "description": "Request to update an employee",
+    "properties": {
+      "firstName": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "lastName": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "email": {
+        "type": "string",
+        "format": "email"
+      },
+      "phone": {
+        "type": "string",
+        "nullable": true
+      },
+      "roleId": {
+        "type": "string",
+        "format": "uuid",
+        "nullable": true
+      },
+      "hourlyRate": {
+        "type": "number",
+        "format": "decimal",
+        "nullable": true,
+        "minimum": 0
+      },
+      "isActive": {
+        "type": "boolean"
+      }
+    }
+  },
+  "Role": {
+    "type": "object",
+    "description": "User role with associated permissions",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "name": {
+        "type": "string",
+        "example": "Admin"
+      },
+      "description": {
+        "type": "string",
+        "nullable": true,
+        "example": "Full system administrator access"
+      },
+      "isActive": {
+        "type": "boolean",
+        "default": true
+      },
+      "isDefault": {
+        "type": "boolean",
+        "default": false,
+        "description": "Whether this is the default role for new employees"
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "updatedAt": {
+        "type": "string",
+        "format": "date-time"
+      }
+    }
+  },
+  "Store": {
+    "type": "object",
+    "description": "Physical store location",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "name": {
+        "type": "string",
+        "example": "Main Store"
+      },
+      "address": {
+        "type": "string",
+        "nullable": true
+      },
+      "city": {
+        "type": "string",
+        "nullable": true
+      },
+      "state": {
+        "type": "string",
+        "nullable": true
+      },
+      "zipCode": {
+        "type": "string",
+        "nullable": true
+      },
+      "country": {
+        "type": "string",
+        "nullable": true
+      },
+      "phone": {
+        "type": "string",
+        "nullable": true
+      },
+      "email": {
+        "type": "string",
+        "format": "email",
+        "nullable": true
+      },
+      "taxRate": {
+        "type": "number",
+        "format": "decimal",
+        "nullable": true,
+        "example": 8.5
+      },
+      "isActive": {
+        "type": "boolean",
+        "default": true
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "updatedAt": {
+        "type": "string",
+        "format": "date-time"
+      }
+    }
+  },
+  "Customer": {
+    "type": "object",
+    "description": "Customer information",
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "firstName": {
+        "type": "string"
+      },
+      "lastName": {
+        "type": "string"
+      },
+      "email": {
+        "type": "string",
+        "format": "email",
+        "nullable": true
+      },
+      "phone": {
+        "type": "string",
+        "nullable": true
+      },
+      "address": {
+        "type": "string",
+        "nullable": true
+      },
+      "city": {
+        "type": "string",
+        "nullable": true
+      },
+      "state": {
+        "type": "string",
+        "nullable": true
+      },
+      "zipCode": {
+        "type": "string",
+        "nullable": true
+      },
+      "country": {
+        "type": "string",
+        "nullable": true
+      },
+      "loyaltyPoints": {
+        "type": "integer",
+        "default": 0
+      },
+      "totalSpent": {
+        "type": "number",
+        "format": "decimal",
+        "default": 0
+      },
+      "visitCount": {
+        "type": "integer",
+        "default": 0
+      },
+      "notes": {
+        "type": "string",
+        "nullable": true
+      },
+      "isActive": {
+        "type": "boolean",
+        "default": true
+      },
+      "createdAt": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "updatedAt": {
+        "type": "string",
+        "format": "date-time"
+      }
+    }
+  },
+  "Pagination": {
+    "type": "object",
+    "description": "Pagination information",
+    "properties": {
+      "page": {
+        "type": "integer",
+        "example": 1
+      },
+      "limit": {
+        "type": "integer",
+        "example": 10
+      },
+      "total": {
+        "type": "integer",
+        "description": "Total number of items",
+        "example": 100
+      },
+      "totalPages": {
+        "type": "integer",
+        "description": "Total number of pages",
+        "example": 10
+      },
+      "hasMore": {
+        "type": "boolean",
+        "description": "Whether there are more pages",
+        "example": true
+      }
+    }
+  }
+}

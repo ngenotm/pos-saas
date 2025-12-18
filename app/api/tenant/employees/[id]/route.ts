@@ -5,7 +5,7 @@ import { getTenantClient } from '@/lib/tenant-context'
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -29,7 +29,16 @@ export async function GET(
     const tenantDb = await getTenantClient(session.user.id, tenantId)
 
     const employee = await tenantDb.employee.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
+      include: {
+        roleRef: {
+          select: {
+            id: true,
+            name: true,
+            description: true,
+          },
+        },
+      },
     })
 
     if (!employee) {
@@ -39,7 +48,27 @@ export async function GET(
       )
     }
 
-    return NextResponse.json(employee)
+    // Fetch allowed stores if employee has any
+    let allowedStores: { id: string; name: string; city: string | null }[] = []
+    if (employee.allowedStoreIds && employee.allowedStoreIds.length > 0) {
+      allowedStores = await tenantDb.store.findMany({
+        where: {
+          id: {
+            in: employee.allowedStoreIds,
+          },
+        },
+        select: {
+          id: true,
+          name: true,
+          city: true,
+        },
+      })
+    }
+
+    return NextResponse.json({
+      ...employee,
+      allowedStores,
+    })
   } catch (error) {
     console.error('Error fetching employee:', error)
     return NextResponse.json(
@@ -51,7 +80,7 @@ export async function GET(
 
 export async function PUT(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -73,13 +102,13 @@ export async function PUT(
     }
 
     const body = await request.json()
-    const { firstName, lastName, email, phone, role, hourlyRate, hiredAt, isActive } = body
+    const { firstName, lastName, email, phone, role, hourlyRate, hiredAt, isActive, allowedStoreIds } = body
 
     const tenantDb = await getTenantClient(session.user.id, tenantId)
 
     // Check if employee exists
     const existingEmployee = await tenantDb.employee.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
     })
 
     if (!existingEmployee) {
@@ -105,7 +134,7 @@ export async function PUT(
 
     // Update employee
     const employee = await tenantDb.employee.update({
-      where: { id: params.id },
+      where: { id: (await params).id },
       data: {
         firstName: firstName || existingEmployee.firstName,
         lastName: lastName || existingEmployee.lastName,
@@ -115,6 +144,7 @@ export async function PUT(
         hourlyRate: hourlyRate !== undefined ? (hourlyRate ? parseFloat(hourlyRate) : null) : existingEmployee.hourlyRate,
         hiredAt: hiredAt !== undefined ? (hiredAt ? new Date(hiredAt) : null) : existingEmployee.hiredAt,
         isActive: isActive !== undefined ? isActive : existingEmployee.isActive,
+        allowedStoreIds: allowedStoreIds !== undefined ? allowedStoreIds : existingEmployee.allowedStoreIds,
       },
     })
 
@@ -130,7 +160,7 @@ export async function PUT(
 
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -155,7 +185,7 @@ export async function DELETE(
 
     // Check if employee exists
     const existingEmployee = await tenantDb.employee.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
     })
 
     if (!existingEmployee) {
@@ -167,7 +197,7 @@ export async function DELETE(
 
     // Delete employee
     await tenantDb.employee.delete({
-      where: { id: params.id },
+      where: { id: (await params).id },
     })
 
     return NextResponse.json({ message: 'Employee deleted successfully' })

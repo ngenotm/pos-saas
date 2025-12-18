@@ -6,7 +6,7 @@ import { getTenantClient } from '@/lib/tenant-context'
 
 export async function PUT(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -49,7 +49,7 @@ export async function PUT(
 
     // Get the member to update
     const member = await mainPrisma.tenantMember.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
       include: {
         user: true,
       },
@@ -90,7 +90,7 @@ export async function PUT(
 
     // Update member
     const updatedMember = await mainPrisma.tenantMember.update({
-      where: { id: params.id },
+      where: { id: (await params).id },
       data: {
         role: role || member.role,
         status: status || member.status,
@@ -119,7 +119,7 @@ export async function PUT(
 
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -159,7 +159,7 @@ export async function DELETE(
 
     // Get the member to remove
     const member = await mainPrisma.tenantMember.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
     })
 
     if (!member || member.tenantId !== tenantId) {
@@ -220,7 +220,7 @@ export async function DELETE(
 
     // Delete member
     await mainPrisma.tenantMember.delete({
-      where: { id: params.id },
+      where: { id: (await params).id },
     })
 
     return NextResponse.json({ message: 'Member removed successfully' })

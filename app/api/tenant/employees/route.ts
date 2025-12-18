@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/app/api/auth/[...nextauth]/route'
 import { getTenantClient } from '@/lib/tenant-context'
+import mainPrisma from '@/lib/prisma-main'
+import { canAddUser, canAddEmployee } from '@/lib/plan-limits'
 
 export async function GET(request: NextRequest) {
   try {
@@ -51,9 +53,49 @@ export async function GET(request: NextRequest) {
     // Get total count
     const total = await tenantDb.employee.count({ where })
 
+    // Get count of employees with login access (userId not null)
+    const totalWithLogin = await tenantDb.employee.count({
+      where: {
+        userId: { not: null }
+      }
+    })
+
     // Get employees with pagination
     const employees = await tenantDb.employee.findMany({
       where,
+      select: {
+        id: true,
+        userId: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        phone: true,
+        roleId: true,
+        role: true,
+        hourlyRate: true,
+        isActive: true,
+        hiredAt: true,
+        allowedStoreIds: true,
+        createdAt: true,
+        updatedAt: true,
+        // POS fields (added after migration)
+        pin: true,
+        pinAttempts: true,
+        pinLockedUntil: true,
+        canProcessRefunds: true,
+        canApplyDiscounts: true,
+        canOpenCashDrawer: true,
+        canVoidOrders: true,
+        canAccessReports: true,
+        maxDiscountPercent: true,
+        roleRef: {
+          select: {
+            id: true,
+            name: true,
+            description: true,
+          },
+        },
+      },
       orderBy: { createdAt: 'desc' },
       skip: (page - 1) * limit,
       take: limit,
@@ -67,6 +109,7 @@ export async function GET(request: NextRequest) {
         total,
         totalPages: Math.ceil(total / limit),
       },
+      employeesWithLogin: totalWithLogin, // Add count of employees with login access
     })
   } catch (error) {
     console.error('Error fetching employees:', error)
@@ -98,7 +141,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json()
-    const { firstName, lastName, email, phone, role, hourlyRate, hiredAt, isActive } = body
+    const { firstName, lastName, email, phone, role, hourlyRate, hiredAt, isActive, allowedStoreIds } = body
 
     // Validate required fields (email is now optional)
     if (!firstName || !lastName || !role) {
@@ -110,6 +153,35 @@ export async function POST(request: NextRequest) {
 
     // Get tenant database client
     const tenantDb = await getTenantClient(session.user.id, tenantId)
+
+    // Check employee limit based on subscription plan
+    const tenant = await mainPrisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { plan: true },
+    })
+
+    if (!tenant) {
+      return NextResponse.json(
+        { error: 'Tenant not found' },
+        { status: 404 }
+      )
+    }
+
+    // Count current employees
+    const employeeCount = await tenantDb.employee.count()
+
+    // Check if adding a new employee would exceed the plan limit
+    const limitCheck = canAddEmployee(tenant.plan, employeeCount)
+    if (!limitCheck.allowed) {
+      return NextResponse.json(
+        { 
+          error: limitCheck.message,
+          limit: limitCheck.limit,
+          current: limitCheck.current
+        },
+        { status: 403 }
+      )
+    }
 
     // Check if email already exists (if email is provided)
     if (email) {
@@ -125,6 +197,28 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Find or create role
+    let roleRecord = null
+    try {
+      roleRecord = await tenantDb.role.findFirst({
+        where: { name: role }
+      })
+
+      if (!roleRecord) {
+        // Create role if it doesn't exist
+        roleRecord = await tenantDb.role.create({
+          data: {
+            name: role,
+            description: `Auto-created role for ${role}`,
+            isActive: true,
+            isDefault: role === 'Cashier' // Set Cashier as default for backward compatibility
+          }
+        })
+      }
+    } catch (error) {
+      console.warn('Role table might not exist, proceeding without roleId:', error)
+    }
+
     // Create employee
     const employee = await tenantDb.employee.create({
       data: {
@@ -132,10 +226,12 @@ export async function POST(request: NextRequest) {
         lastName,
         email: email || null,
         phone: phone || null,
-        role,
+        role, // Keep for backward compatibility
+        roleId: roleRecord?.id, // Add the optional roleId
         hourlyRate: hourlyRate ? parseFloat(hourlyRate) : null,
         hiredAt: hiredAt ? new Date(hiredAt) : null,
         isActive: isActive !== undefined ? isActive : true,
+        allowedStoreIds: allowedStoreIds || [],
       },
     })
 

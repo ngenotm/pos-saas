@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
+import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -40,6 +41,7 @@ import {
   IconFilter,
   IconX,
 } from "@tabler/icons-react"
+import { OrderPaymentForm } from "@/components/tenant/orders"
 
 interface OrderItem {
   id: string
@@ -59,7 +61,19 @@ interface OrderItem {
 interface Payment {
   id: string
   amount: number
-  paymentMethod: string
+  paymentMethod: {
+    id: string
+    name: string
+    isCash: boolean
+    isCashRounded: boolean
+    cashRoundPrecision: number
+    cashRoundMethod: string
+    isVoucher: boolean
+    isRounded: boolean
+    isActive: boolean
+    createdAt: string
+    updatedAt: string
+  }
   paymentStatus: string
   transactionId?: string
   reference?: string
@@ -125,13 +139,7 @@ export default function OrdersPage() {
     totalPages: 0,
   })
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
-  const [isDetailsDialogOpen, setIsDetailsDialogOpen] = useState(false)
   const [isPaymentDialogOpen, setIsPaymentDialogOpen] = useState(false)
-  const [paymentAmount, setPaymentAmount] = useState("")
-  const [paymentMethod, setPaymentMethod] = useState("CASH")
-  const [transactionId, setTransactionId] = useState("")
-  const [paymentNotes, setPaymentNotes] = useState("")
-  const [isRefund, setIsRefund] = useState(false)
 
   // Fetch current tenant
   useEffect(() => {
@@ -220,68 +228,13 @@ export default function OrdersPage() {
     setDateTo("")
   }
 
-  const viewOrderDetails = async (order: Order) => {
-    try {
-      const response = await fetch(`/api/tenant/orders/${order.id}?tenantId=${tenantId}`)
-      if (response.ok) {
-        const fullOrder = await response.json()
-        setSelectedOrder(fullOrder)
-        setIsDetailsDialogOpen(true)
-      } else {
-        toast.error("Failed to load order details")
-      }
-    } catch (error) {
-      toast.error("Error loading order details")
-    }
-  }
-
   const openPaymentDialog = (order: Order) => {
     setSelectedOrder(order)
-    const totalPaid = order.payments.reduce((sum, p) => sum + parseFloat(p.amount.toString()), 0)
-    const remaining = parseFloat(order.total.toString()) - totalPaid
-    setPaymentAmount(remaining.toFixed(2))
-    setIsRefund(false)
-    setPaymentNotes("")
     setIsPaymentDialogOpen(true)
   }
 
-  const handlePayment = async () => {
-    if (!selectedOrder || !tenantId) return
-
-    try {
-      const response = await fetch(`/api/tenant/orders/${selectedOrder.id}/payments`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          tenantId,
-          amount: parseFloat(paymentAmount),
-          paymentMethod,
-          transactionId: transactionId || null,
-          notes: paymentNotes || null,
-          isRefund,
-        }),
-      })
-
-      if (response.ok) {
-        const data = await response.json()
-        toast.success(isRefund ? "Refund recorded successfully" : "Payment recorded successfully", {
-          description: `Balance: $${data.balance.toFixed(2)}`,
-        })
-        setIsPaymentDialogOpen(false)
-        setPaymentAmount("")
-        setTransactionId("")
-        setPaymentNotes("")
-        setIsRefund(false)
-        fetchOrders(pagination.page)
-      } else {
-        const data = await response.json()
-        toast.error(isRefund ? "Failed to record refund" : "Failed to record payment", {
-          description: data.error,
-        })
-      }
-    } catch (error) {
-      toast.error(isRefund ? "Error recording refund" : "Error recording payment")
-    }
+  const handlePaymentSuccess = () => {
+    fetchOrders(pagination.page)
   }
 
   const handleRefund = (order: Order) => {
@@ -353,6 +306,11 @@ export default function OrdersPage() {
               <h2 className="text-3xl font-bold tracking-tight">Orders</h2>
               <p className="text-muted-foreground">
                 Manage your orders and payments
+                {pagination.total > 0 && (
+                  <span className="ml-2">
+                    ({pagination.total} total orders)
+                  </span>
+                )}
               </p>
             </div>
             <Button 
@@ -476,16 +434,7 @@ export default function OrdersPage() {
                 ) : orders.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={8} className="text-center py-8">
-                      <div className="flex flex-col items-center gap-2">
-                        <p className="text-muted-foreground">No orders found</p>
-                        <Button 
-                          variant="outline"
-                          onClick={() => router.push("/dashboard/orders/create")}
-                        >
-                          <IconPlus className="mr-2 h-4 w-4" />
-                          Create Your First Order
-                        </Button>
-                      </div>
+                      <p className="text-muted-foreground">No orders found</p>
                     </TableCell>
                   </TableRow>
                 ) : (
@@ -531,14 +480,15 @@ export default function OrdersPage() {
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-2">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => viewOrderDetails(order)}
-                            title="View Details"
-                          >
-                            <IconEye className="h-4 w-4" />
-                          </Button>
+                          <Link href={`/dashboard/orders/${order.id}`}>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              title="View Details"
+                            >
+                              <IconEye className="h-4 w-4" />
+                            </Button>
+                          </Link>
                           {order.paymentStatus !== 'COMPLETED' && (
                             <Button
                               variant="ghost"
@@ -587,6 +537,29 @@ export default function OrdersPage() {
                   <IconChevronLeft className="h-4 w-4 mr-1" />
                   Previous
                 </Button>
+                <div className="flex items-center gap-1">
+                  {Array.from({ length: pagination.totalPages }, (_, i) => i + 1)
+                    .filter(
+                      (page) =>
+                        page === 1 ||
+                        page === pagination.totalPages ||
+                        Math.abs(page - pagination.page) <= 1
+                    )
+                    .map((page, index, array) => (
+                      <div key={page} className="flex items-center">
+                        {index > 0 && array[index - 1] !== page - 1 && (
+                          <span className="px-2">...</span>
+                        )}
+                        <Button
+                          variant={page === pagination.page ? "default" : "outline"}
+                          size="sm"
+                          onClick={() => fetchOrders(page)}
+                        >
+                          {page}
+                        </Button>
+                      </div>
+                    ))}
+                </div>
                 <Button
                   variant="outline"
                   size="sm"
@@ -600,383 +573,14 @@ export default function OrdersPage() {
             </div>
           )}
 
-          {/* Order Details Dialog */}
-          <Dialog open={isDetailsDialogOpen} onOpenChange={setIsDetailsDialogOpen}>
-            <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
-              <DialogHeader>
-                <DialogTitle>Order Details</DialogTitle>
-                <DialogDescription>
-                  Order #{selectedOrder?.orderNumber}
-                </DialogDescription>
-              </DialogHeader>
-              {selectedOrder && (
-                <div className="space-y-6">
-                  {/* Customer Info */}
-                  {selectedOrder.customer && (
-                    <div>
-                      <h3 className="font-semibold mb-2">Customer Information</h3>
-                      <div className="grid grid-cols-2 gap-2 text-sm">
-                        <div>
-                          <span className="text-muted-foreground">Name:</span>{" "}
-                          {selectedOrder.customer.firstName} {selectedOrder.customer.lastName}
-                        </div>
-                        {selectedOrder.customer.email && (
-                          <div>
-                            <span className="text-muted-foreground">Email:</span>{" "}
-                            {selectedOrder.customer.email}
-                          </div>
-                        )}
-                        {selectedOrder.customer.phone && (
-                          <div>
-                            <span className="text-muted-foreground">Phone:</span>{" "}
-                            {selectedOrder.customer.phone}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Order Items - Product Transaction Table */}
-                  <div>
-                    <h3 className="font-semibold mb-2">Product Transactions</h3>
-                    <div className="rounded-md border">
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead>Product</TableHead>
-                            <TableHead className="text-right">Unit Price</TableHead>
-                            <TableHead className="text-right">Qty</TableHead>
-                            <TableHead className="text-right">Subtotal</TableHead>
-                            <TableHead className="text-right">Tax</TableHead>
-                            <TableHead className="text-right">Discount</TableHead>
-                            <TableHead className="text-right">Total</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {selectedOrder.items.map((item) => (
-                            <TableRow key={item.id}>
-                              <TableCell>
-                                <div className="font-medium">{item.product.name}</div>
-                                <div className="text-sm text-muted-foreground">
-                                  SKU: {item.product.sku}
-                                </div>
-                              </TableCell>
-                              <TableCell className="text-right">
-                                ${parseFloat(item.price.toString()).toFixed(2)}
-                              </TableCell>
-                              <TableCell className="text-right">
-                                <Badge variant="outline">{item.quantity}</Badge>
-                              </TableCell>
-                              <TableCell className="text-right">
-                                ${(parseFloat(item.price.toString()) * item.quantity).toFixed(2)}
-                              </TableCell>
-                              <TableCell className="text-right">
-                                {parseFloat(item.tax.toString()) > 0 ? (
-                                  <span className="text-muted-foreground">
-                                    ${parseFloat(item.tax.toString()).toFixed(2)}
-                                  </span>
-                                ) : (
-                                  <span className="text-muted-foreground">-</span>
-                                )}
-                              </TableCell>
-                              <TableCell className="text-right">
-                                {parseFloat(item.discount.toString()) > 0 ? (
-                                  <span className="text-red-600">
-                                    -${parseFloat(item.discount.toString()).toFixed(2)}
-                                  </span>
-                                ) : (
-                                  <span className="text-muted-foreground">-</span>
-                                )}
-                              </TableCell>
-                              <TableCell className="text-right font-medium">
-                                ${parseFloat(item.subtotal.toString()).toFixed(2)}
-                              </TableCell>
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </div>
-                  </div>
-
-                  {/* Order Summary */}
-                  <div className="border-t pt-4">
-                    <h3 className="font-semibold mb-3">Order Summary</h3>
-                    <div className="space-y-2">
-                      <div className="flex justify-between text-sm">
-                        <span className="text-muted-foreground">Subtotal:</span>
-                        <span className="font-medium">${parseFloat(selectedOrder.subtotal.toString()).toFixed(2)}</span>
-                      </div>
-                      <div className="flex justify-between text-sm">
-                        <span className="text-muted-foreground">Tax:</span>
-                        <span className="font-medium">${parseFloat(selectedOrder.tax.toString()).toFixed(2)}</span>
-                      </div>
-                      {parseFloat(selectedOrder.discount.toString()) > 0 && (
-                        <div className="flex justify-between text-sm text-red-600">
-                          <span>Order Discount:</span>
-                          <span className="font-medium">-${parseFloat(selectedOrder.discount.toString()).toFixed(2)}</span>
-                        </div>
-                      )}
-                      {parseFloat(selectedOrder.tip.toString()) > 0 && (
-                        <div className="flex justify-between text-sm text-green-600">
-                          <span>Tip:</span>
-                          <span className="font-medium">+${parseFloat(selectedOrder.tip.toString()).toFixed(2)}</span>
-                        </div>
-                      )}
-                      <div className="flex justify-between font-bold text-lg border-t pt-2 mt-2">
-                        <span>Total Amount:</span>
-                        <span>${parseFloat(selectedOrder.total.toString()).toFixed(2)}</span>
-                      </div>
-                    </div>
-                    
-                    {/* Order Status Info */}
-                    <div className="mt-4 pt-4 border-t">
-                      <div className="grid grid-cols-2 gap-4 text-sm">
-                        <div>
-                          <span className="text-muted-foreground">Order Status:</span>
-                          <div className="mt-1">
-                            <Badge variant={getStatusColor(selectedOrder.status) as any}>
-                              {selectedOrder.status}
-                            </Badge>
-                          </div>
-                        </div>
-                        <div>
-                          <span className="text-muted-foreground">Payment Status:</span>
-                          <div className="mt-1">
-                            <Badge variant={getPaymentStatusColor(selectedOrder.paymentStatus) as any}>
-                              {selectedOrder.paymentStatus}
-                            </Badge>
-                          </div>
-                        </div>
-                        <div>
-                          <span className="text-muted-foreground">Payment Methods:</span>
-                          <div className="mt-1 font-medium">
-                            {selectedOrder.payments && selectedOrder.payments.length > 0
-                              ? selectedOrder.payments.map(p => p.paymentMethod).join(', ')
-                              : 'No payments yet'}
-                          </div>
-                        </div>
-                        <div>
-                          <span className="text-muted-foreground">Fulfillment Status:</span>
-                          <div className="mt-1">
-                            <Badge variant="outline">
-                              {selectedOrder.fulfillmentStatus}
-                            </Badge>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                    
-                    {/* Notes */}
-                    {selectedOrder.notes && (
-                      <div className="mt-4 pt-4 border-t">
-                        <span className="text-sm text-muted-foreground">Notes:</span>
-                        <p className="mt-1 text-sm">{selectedOrder.notes}</p>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Payments Timeline */}
-                  {selectedOrder.payments && selectedOrder.payments.length > 0 && (
-                    <div>
-                      <h3 className="font-semibold mb-2">Payment History</h3>
-                      <div className="space-y-3">
-                        {selectedOrder.payments.map((payment, index) => {
-                          const amount = parseFloat(payment.amount.toString())
-                          const isRefund = amount < 0
-                          
-                          return (
-                            <div 
-                              key={payment.id} 
-                              className={`border rounded-lg p-4 ${isRefund ? 'border-red-200 bg-red-50' : 'border-green-200 bg-green-50'}`}
-                            >
-                              <div className="flex items-start justify-between">
-                                <div className="flex-1">
-                                  <div className="flex items-center gap-2">
-                                    <span className={`text-lg font-semibold ${isRefund ? 'text-red-700' : 'text-green-700'}`}>
-                                      {isRefund ? '-' : '+'}${Math.abs(amount).toFixed(2)}
-                                    </span>
-                                    <Badge 
-                                      variant={isRefund ? "destructive" : "default"}
-                                      className="text-xs"
-                                    >
-                                      {isRefund ? 'REFUND' : 'PAYMENT'}
-                                    </Badge>
-                                    <Badge variant="outline" className="text-xs">
-                                      {payment.paymentMethod}
-                                    </Badge>
-                                  </div>
-                                  <div className="mt-2 text-sm text-muted-foreground space-y-1">
-                                    <div className="flex items-center gap-4">
-                                      <span>
-                                        {new Date(payment.createdAt).toLocaleString()}
-                                      </span>
-                                      <Badge variant={getPaymentStatusColor(payment.paymentStatus) as any} className="text-xs">
-                                        {payment.paymentStatus}
-                                      </Badge>
-                                    </div>
-                                    {payment.transactionId && (
-                                      <div>Transaction ID: {payment.transactionId}</div>
-                                    )}
-                                    {payment.reference && (
-                                      <div>Reference: {payment.reference}</div>
-                                    )}
-                                  </div>
-                                </div>
-                              </div>
-                            </div>
-                          )
-                        })}
-                      </div>
-                      
-                      {/* Payment Summary */}
-                      <div className="mt-4 border-t pt-4 space-y-2">
-                        <div className="flex justify-between text-sm">
-                          <span className="text-muted-foreground">Total Payments:</span>
-                          <span className="font-medium">
-                            ${selectedOrder.payments
-                              .filter(p => parseFloat(p.amount.toString()) > 0)
-                              .reduce((sum, p) => sum + parseFloat(p.amount.toString()), 0)
-                              .toFixed(2)}
-                          </span>
-                        </div>
-                        <div className="flex justify-between text-sm">
-                          <span className="text-muted-foreground">Total Refunds:</span>
-                          <span className="font-medium text-red-600">
-                            ${Math.abs(selectedOrder.payments
-                              .filter(p => parseFloat(p.amount.toString()) < 0)
-                              .reduce((sum, p) => sum + parseFloat(p.amount.toString()), 0))
-                              .toFixed(2)}
-                          </span>
-                        </div>
-                        <div className="flex justify-between text-sm font-bold border-t pt-2">
-                          <span>Net Amount:</span>
-                          <span>
-                            ${selectedOrder.payments
-                              .reduce((sum, p) => sum + parseFloat(p.amount.toString()), 0)
-                              .toFixed(2)}
-                          </span>
-                        </div>
-                        <div className="flex justify-between text-sm">
-                          <span className="text-muted-foreground">Balance Due:</span>
-                          <span className={`font-medium ${
-                            (parseFloat(selectedOrder.total.toString()) - 
-                             selectedOrder.payments.reduce((sum, p) => sum + parseFloat(p.amount.toString()), 0)) > 0
-                              ? 'text-orange-600' 
-                              : 'text-green-600'
-                          }`}>
-                            ${(parseFloat(selectedOrder.total.toString()) - 
-                               selectedOrder.payments.reduce((sum, p) => sum + parseFloat(p.amount.toString()), 0))
-                               .toFixed(2)}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </DialogContent>
-          </Dialog>
-
           {/* Payment Dialog */}
-          <Dialog open={isPaymentDialogOpen} onOpenChange={setIsPaymentDialogOpen}>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>{isRefund ? "Record Refund" : "Record Payment"}</DialogTitle>
-                <DialogDescription>
-                  Order #{selectedOrder?.orderNumber}
-                </DialogDescription>
-              </DialogHeader>
-              <div className="space-y-4">
-                {/* Balance Info */}
-                {selectedOrder && (
-                  <div className="bg-muted p-4 rounded-md space-y-2">
-                    <div className="flex justify-between text-sm">
-                      <span>Order Total:</span>
-                      <span className="font-medium">${parseFloat(selectedOrder.total.toString()).toFixed(2)}</span>
-                    </div>
-                    <div className="flex justify-between text-sm">
-                      <span>Total Paid:</span>
-                      <span className="font-medium">
-                        ${selectedOrder.payments.reduce((sum, p) => sum + parseFloat(p.amount.toString()), 0).toFixed(2)}
-                      </span>
-                    </div>
-                    <div className="flex justify-between text-sm font-bold border-t pt-2">
-                      <span>Balance:</span>
-                      <span>
-                        ${(parseFloat(selectedOrder.total.toString()) - 
-                           selectedOrder.payments.reduce((sum, p) => sum + parseFloat(p.amount.toString()), 0)).toFixed(2)}
-                      </span>
-                    </div>
-                  </div>
-                )}
-                
-                {/* Payment Type Toggle */}
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    variant={!isRefund ? "default" : "outline"}
-                    onClick={() => setIsRefund(false)}
-                    className="flex-1"
-                  >
-                    Payment
-                  </Button>
-                  <Button
-                    type="button"
-                    variant={isRefund ? "default" : "outline"}
-                    onClick={() => setIsRefund(true)}
-                    className="flex-1"
-                  >
-                    Refund
-                  </Button>
-                </div>
-
-                <div>
-                  <label className="text-sm font-medium">Amount</label>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    value={paymentAmount}
-                    onChange={(e) => setPaymentAmount(e.target.value)}
-                    placeholder="0.00"
-                  />
-                </div>
-                <div>
-                  <label className="text-sm font-medium">Payment Method</label>
-                  <select
-                    value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value)}
-                    className="w-full h-10 px-3 rounded-md border"
-                  >
-                    <option value="CASH">Cash</option>
-                    <option value="CREDIT_CARD">Credit Card</option>
-                    <option value="DEBIT_CARD">Debit Card</option>
-                    <option value="MOBILE_PAYMENT">Mobile Payment</option>
-                    <option value="BANK_TRANSFER">Bank Transfer</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="text-sm font-medium">Transaction ID (Optional)</label>
-                  <Input
-                    value={transactionId}
-                    onChange={(e) => setTransactionId(e.target.value)}
-                    placeholder="Transaction reference"
-                  />
-                </div>
-                <div>
-                  <label className="text-sm font-medium">Notes (Optional)</label>
-                  <Input
-                    value={paymentNotes}
-                    onChange={(e) => setPaymentNotes(e.target.value)}
-                    placeholder="Additional notes"
-                  />
-                </div>
-                <Button onClick={handlePayment} className="w-full">
-                  <IconCash className="mr-2 h-4 w-4" />
-                  {isRefund ? "Record Refund" : "Record Payment"}
-                </Button>
-              </div>
-            </DialogContent>
-          </Dialog>
+          <OrderPaymentForm
+            order={selectedOrder || undefined}
+            isOpen={isPaymentDialogOpen}
+            onClose={() => setIsPaymentDialogOpen(false)}
+            onSuccess={handlePaymentSuccess}
+            tenantId={tenantId}
+          />
         </>
       )}
     </div>

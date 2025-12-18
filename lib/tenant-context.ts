@@ -58,6 +58,7 @@ export async function getUserTenants(userId: string) {
         id: membership.tenant.id,
         name: membership.tenant.name,
         slug: membership.tenant.slug,
+        plan: membership.tenant.plan, // Add tenant plan field
         role: membership.role,
         status: membership.tenant.status,
         subscription: activeSubscription
@@ -115,6 +116,7 @@ export async function getUserTenant(userId: string, tenantId: string) {
       id: membership.tenant.id,
       name: membership.tenant.name,
       slug: membership.tenant.slug,
+      plan: membership.tenant.plan, // Add tenant plan field
       role: membership.role,
       databaseUrl: membership.tenant.databaseUrl,
       status: membership.tenant.status,
@@ -199,6 +201,65 @@ export async function getTenantClient(userId: string, tenantId: string) {
   } catch (error) {
     console.error('Error getting tenant client:', error)
     throw error
+  }
+}
+
+/**
+ * Get tenant database client for POS device (no userId required)
+ * Used for POS API endpoints that authenticate via API key instead of user session
+ */
+export async function getTenantClientForPOS(tenantId: string) {
+  try {
+    const tenant = await mainPrisma.tenant.findUnique({
+      where: { 
+        id: tenantId,
+        status: {
+          in: ['TRIAL', 'ACTIVE'],
+        },
+      },
+      select: {
+        id: true,
+        databaseUrl: true,
+        status: true,
+      },
+    })
+
+    if (!tenant) {
+      throw new Error('Tenant not found or inactive')
+    }
+
+    if (!tenant.databaseUrl) {
+      throw new Error('Tenant database URL not configured')
+    }
+
+    return TenantDatabaseManager.getTenantClient(tenant.databaseUrl, tenantId)
+  } catch (error) {
+    console.error('Error getting tenant client for POS:', error)
+    throw error
+  }
+}
+
+/**
+ * Verify POS device belongs to tenant (for additional security check)
+ */
+export async function verifyPOSDeviceTenant(deviceId: string, tenantId: string): Promise<boolean> {
+  try {
+    const tenantDb = await getTenantClientForPOS(tenantId)
+    
+    const device = await tenantDb.posDevice.findFirst({
+      where: {
+        id: deviceId,
+        isActive: true,
+      },
+      select: {
+        id: true,
+      },
+    })
+
+    return !!device
+  } catch (error) {
+    console.error('Error verifying POS device tenant:', error)
+    return false
   }
 }
 

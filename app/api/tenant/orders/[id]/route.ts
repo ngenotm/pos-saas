@@ -6,7 +6,7 @@ import { getTenantClient } from "@/lib/tenant-context"
 // GET - Get single order details
 export async function GET(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -28,12 +28,16 @@ export async function GET(
       )
     }
 
+    const { id } = await params
     const tenantDb = await getTenantClient(session.user.id, tenantId)
 
     const order = await tenantDb.order.findUnique({
-      where: { id: params.id },
+      where: { id },
       include: {
         customer: true,
+        employee: true,
+        store: true,
+        posDevice: true,
         items: {
           include: {
             product: {
@@ -44,9 +48,32 @@ export async function GET(
                 price: true,
               },
             },
+            variantCombination: {
+              select: {
+                id: true,
+                sku: true,
+                barcode: true,
+                options: {
+                  include: {
+                    option: {
+                      include: {
+                        template: {
+                          select: {
+                            name: true,
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
           },
         },
         payments: {
+          include: {
+            paymentMethod: true
+          },
           orderBy: {
             createdAt: 'desc',
           },
@@ -74,7 +101,7 @@ export async function GET(
 // PUT - Update order (status, payment, etc.)
 export async function PUT(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -103,11 +130,12 @@ export async function PUT(
       )
     }
 
+    const { id } = await params
     const tenantDb = await getTenantClient(session.user.id, tenantId)
 
     // Check if order exists
     const existingOrder = await tenantDb.order.findUnique({
-      where: { id: params.id },
+      where: { id },
     })
 
     if (!existingOrder) {
@@ -119,7 +147,7 @@ export async function PUT(
 
     // Update order
     const order = await tenantDb.order.update({
-      where: { id: params.id },
+      where: { id },
       data: {
         ...(status && { status }),
         ...(paymentStatus && { paymentStatus }),
@@ -134,7 +162,8 @@ export async function PUT(
             product: true,
           },
         },
-        payments: true,
+        // TODO: Re-enable after tenant database migration
+        // payments: true,
       },
     })
 
@@ -151,7 +180,7 @@ export async function PUT(
 // DELETE - Cancel/delete order
 export async function DELETE(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -173,11 +202,12 @@ export async function DELETE(
       )
     }
 
+    const { id } = await params
     const tenantDb = await getTenantClient(session.user.id, tenantId)
 
     // Check if order exists
     const existingOrder = await tenantDb.order.findUnique({
-      where: { id: params.id },
+      where: { id },
     })
 
     if (!existingOrder) {
@@ -189,7 +219,7 @@ export async function DELETE(
 
     // Delete order (cascade will delete items and payments)
     await tenantDb.order.delete({
-      where: { id: params.id },
+      where: { id },
     })
 
     return NextResponse.json({ message: "Order deleted successfully" })

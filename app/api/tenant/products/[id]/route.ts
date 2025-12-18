@@ -35,6 +35,11 @@ export async function GET(
       where: { id: id },
       include: {
         category: true,
+        productTaxes: {
+          include: {
+            tax: true
+          }
+        },
         variantDimensions: {
           include: {
             template: {
@@ -103,7 +108,7 @@ export async function PUT(
     }
 
     const body = await req.json()
-    const { tenantId, ...productData } = body
+    const { tenantId, taxIds, ...productData } = body
 
     if (!tenantId) {
       return NextResponse.json(
@@ -127,6 +132,24 @@ export async function PUT(
       )
     }
 
+    // Handle tax relationships update if provided
+    if (taxIds !== undefined) {
+      // Remove existing tax relationships
+      await tenantDb.productTax.deleteMany({
+        where: { productId: id }
+      })
+
+      // Add new tax relationships if any
+      if (Array.isArray(taxIds) && taxIds.length > 0) {
+        await tenantDb.productTax.createMany({
+          data: taxIds.map((taxId: string) => ({
+            productId: id,
+            taxId: taxId
+          }))
+        })
+      }
+    }
+
     // Update product
     const product = await tenantDb.product.update({
       where: { id: id },
@@ -138,10 +161,14 @@ export async function PUT(
         stock: productData.stock !== undefined ? parseInt(productData.stock) : undefined,
         lowStockThreshold: productData.lowStockThreshold !== undefined ? parseInt(productData.lowStockThreshold) : undefined,
         weight: productData.weight ? parseFloat(productData.weight) : undefined,
-        taxRate: productData.taxRate ? parseFloat(productData.taxRate) : undefined,
       },
       include: {
         category: true,
+        productTaxes: {
+          include: {
+            tax: true
+          }
+        }
       },
     })
 

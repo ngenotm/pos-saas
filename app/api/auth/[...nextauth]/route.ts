@@ -65,8 +65,7 @@ export const authOptions: NextAuthOptions = {
           throw new Error("Invalid email or password")
         }
       }
-    }),
-    
+    }),    
   ],
   pages: {
     signIn: "/login",

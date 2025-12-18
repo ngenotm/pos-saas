@@ -29,8 +29,8 @@ import {
   IconChevronLeft,
   IconChevronRight,
 } from "@tabler/icons-react"
-import { CategoryForm } from "@/components/category-form"
-import { Category } from "@prisma/client"
+import { CategoryForm } from "@/components/tenant/categories/category-form"
+import { Category } from "@prisma/client-tenant"
 
 interface Product {
   id: string

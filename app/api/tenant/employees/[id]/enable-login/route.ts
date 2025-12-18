@@ -4,6 +4,7 @@ import { authOptions } from '@/app/api/auth/[...nextauth]/route'
 import { getTenantClient } from '@/lib/tenant-context'
 import mainPrisma from '@/lib/prisma-main'
 import bcrypt from 'bcryptjs'
+import { canAddUser } from '@/lib/plan-limits'
 
 /**
  * Enable login for an employee by creating a User account
@@ -11,7 +12,7 @@ import bcrypt from 'bcryptjs'
  */
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -44,7 +45,7 @@ export async function POST(
 
     // Get employee
     const employee = await tenantDb.employee.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
     })
 
     if (!employee) {
@@ -62,10 +63,10 @@ export async function POST(
       )
     }
 
-    // Get tenant info for generating internal email
+    // Get tenant info for generating internal email and checking plan limits
     const tenant = await mainPrisma.tenant.findUnique({
       where: { id: tenantId },
-      select: { slug: true, name: true },
+      select: { slug: true, name: true, plan: true },
     })
 
     if (!tenant) {
@@ -75,10 +76,30 @@ export async function POST(
       )
     }
 
+    // Check current user count (employees with userId - those who have login access)
+    const employeesWithLogin = await tenantDb.employee.count({
+      where: {
+        userId: { not: null }
+      }
+    })
+
+    // Check if tenant can add more users
+    const limitCheck = canAddUser(tenant.plan, employeesWithLogin)
+    if (!limitCheck.allowed) {
+      return NextResponse.json(
+        { 
+          error: limitCheck.message,
+          limit: limitCheck.limit,
+          current: limitCheck.current,
+        },
+        { status: 403 }
+      )
+    }
+
     // Generate internal email
     const firstName = employee.firstName.toLowerCase().replace(/[^a-z0-9]/g, '')
     const lastName = employee.lastName.toLowerCase().replace(/[^a-z0-9]/g, '')
-    const employeeNumber = params.id.slice(-6) // Last 6 chars of ID
+    const employeeNumber = (await params).id.slice(-6) // Last 6 chars of ID
     const internalEmail = `${firstName}.${lastName}.${employeeNumber}@${tenant.slug}.internal`
 
     // Generate a 6-digit PIN
@@ -122,7 +143,7 @@ export async function POST(
 
     // Update employee with userId and internal email
     const updatedEmployee = await tenantDb.employee.update({
-      where: { id: params.id },
+      where: { id: (await params).id },
       data: {
         userId: user.id,
         email: employee.email || internalEmail, // Keep existing email if they have one, otherwise use internal
@@ -152,7 +173,7 @@ export async function POST(
  */
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -185,7 +206,7 @@ export async function DELETE(
 
     // Get employee
     const employee = await tenantDb.employee.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
     })
 
     if (!employee) {
@@ -224,7 +245,7 @@ export async function DELETE(
 
     // Remove userId from employee
     const updatedEmployee = await tenantDb.employee.update({
-      where: { id: params.id },
+      where: { id: (await params).id },
       data: { userId: null },
     })
 

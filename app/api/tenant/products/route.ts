@@ -2,7 +2,7 @@ import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/app/api/auth/[...nextauth]/route"
 import { getTenantClient } from "@/lib/tenant-context"
-import { Prisma } from "@prisma/client"
+import { Prisma } from "@prisma/client-tenant"
 import mainPrisma from "@/lib/prisma-main"
 import { canAddProduct } from "@/lib/plan-limits"
 
@@ -72,6 +72,11 @@ export async function GET(req: Request) {
             name: true,
           },
         },
+        productTaxes: {
+          include: {
+            tax: true
+          }
+        },
         inventory: storeId ? {
           where: {
             storeId: storeId
@@ -117,23 +122,23 @@ export async function GET(req: Request) {
       take: limit,
     })
 
-    // Calculate stock from inventory or variant combinations
+    // Calculate stock: use database stock (maintained by transactions) or sum from variant combinations
     const productsWithStock = products.map(product => {
       let calculatedStock = 0
       
-      // If product has variant combinations, sum up their stock
+      // If product has variant combinations, sum up their stock (each variant has its own stock)
       if (product.variantCombinations && product.variantCombinations.length > 0) {
         calculatedStock = product.variantCombinations.reduce((sum, combo) => {
           return sum + (combo.stock || 0)
         }, 0)
-      } else if (Array.isArray(product.inventory)) {
-        // Otherwise, sum up inventory quantities across all stores or filtered store
-        calculatedStock = product.inventory.reduce((sum, inv) => sum + inv.quantity, 0)
+      } else {
+        // For simple products, use the stock field (maintained by inventory transactions)
+        calculatedStock = product.stock || 0
       }
       
       return {
         ...product,
-        stock: calculatedStock, // Override product.stock with inventory calculation
+        stock: calculatedStock,
       }
     })
 
@@ -187,7 +192,7 @@ export async function POST(req: Request) {
       weight,
       weightUnit,
       taxable,
-      taxRate,
+      taxIds, // Tax relationships through ProductTax join table
       isActive,
     } = body
 
@@ -250,7 +255,7 @@ export async function POST(req: Request) {
       )
     }
 
-    // Create product
+    // Create product with tax relationships
     const product = await tenantDb.product.create({
       data: {
         categoryId: categoryId || null,
@@ -270,11 +275,21 @@ export async function POST(req: Request) {
         weight: weight ? parseFloat(weight) : null,
         weightUnit: weightUnit || 'kg',
         taxable: taxable !== undefined ? taxable : true,
-        taxRate: taxRate ? parseFloat(taxRate) : null,
         isActive: isActive !== undefined ? isActive : true,
+        // Create tax relationships if taxIds provided
+        productTaxes: taxIds && Array.isArray(taxIds) && taxIds.length > 0 ? {
+          create: taxIds.map((taxId: string) => ({
+            taxId: taxId
+          }))
+        } : undefined,
       },
       include: {
         category: true,
+        productTaxes: {
+          include: {
+            tax: true
+          }
+        }
       },
     })
 

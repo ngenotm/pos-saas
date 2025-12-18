@@ -10,124 +10,251 @@ datasource db {
 }
 
 model Store {
-  id          String   @id @default(cuid())
-  name        String
-  address     String?
-  city        String?
-  state       String?
-  zipCode     String?
-  country     String?
-  phone       String?
-  email       String?
-  taxRate     Decimal? @db.Decimal(5, 2)
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id        String   @id @default(cuid())
+  name      String
+  address   String?
+  city      String?
+  state     String?
+  zipCode   String?
+  country   String?
+  phone     String?
+  email     String?
+  taxRate   Decimal? @db.Decimal(5, 2)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  orders      Order[]
-  inventory   Inventory[]
+  orders                Order[]
+  inventory             Inventory[]
   inventoryTransactions InventoryTransaction[]
-  attendances EmployeeAttendance[]
-  posDevices  PosDevice[]
-  
+  attendances           EmployeeAttendance[]
+  posDevices            PosDevice[]
+  taxes                 Tax[]
+  promotions            Promotion[]
+  invoices              Invoice[]
+  bills                 Bill[]
+  purchaseOrders        PurchaseOrder[]
+  salesOrders           SalesOrder[]
+  appointmentServices   AppointmentService[]
+  appointmentResources  AppointmentResource[]
+  appointments          Appointment[]
+  appointmentSettings   AppointmentSettings?
+  journalEntries        JournalEntry[]
+  journalEntryLines     JournalEntryLine[]
+  productStorePrices    ProductStorePrice[] // Store-specific product prices
+  variantStorePrices    ProductVariantStorePrice[] // Store-specific variant prices
+
+  // NEW POS Relations
+  cashDrawerSessions    CashDrawerSession[]
+  receiptTemplates      ReceiptTemplate[]
+  kitchenTickets        KitchenTicket[]
+  paymentGatewayConfigs PaymentGatewayConfig[]
+  inventoryBatches      InventoryBatch[]
+  serialNumbers         SerialNumber[]
+
   @@map("stores")
 }
 
+model Tax {
+  id        String   @id @default(cuid())
+  storeId   String
+  name      String
+  amount    Decimal  @db.Decimal(5, 2) // Percentage (0-100)
+  type      TaxType
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  store                  Store                  @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  productTaxes           ProductTax[] // Many-to-many relationship with products
+  invoiceItemTaxes       InvoiceItemTax[]
+  billItemTaxes          BillItemTax[]
+  purchaseOrderItemTaxes PurchaseOrderItemTax[]
+  salesOrderItemTaxes    SalesOrderItemTax[]
+
+  @@index([storeId])
+  @@map("taxes")
+}
+
+model PaymentMethod {
+  id                 String          @id @default(cuid())
+  name               String
+  isCash             Boolean         @default(false)
+  isCashRounded      Boolean         @default(false)
+  cashRoundPrecision Decimal         @default(0) @db.Decimal(3, 2)
+  cashRoundMethod    CashRoundMethod @default(nearest)
+  isVoucher          Boolean         @default(false)
+  isRounded          Boolean         @default(false)
+  isActive           Boolean         @default(true)
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  payments        Payment[]
+  invoicePayments InvoicePayment[]
+  billPayments    BillPayment[]
+
+  @@map("payment_methods")
+}
+
+model ProductTax {
+  id        String   @id @default(cuid())
+  productId String
+  taxId     String
+  createdAt DateTime @default(now())
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  tax     Tax     @relation(fields: [taxId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, taxId]) // Ensure a product can't have the same tax twice
+  @@index([productId])
+  @@index([taxId])
+  @@map("product_taxes")
+}
+
 model Category {
-  id          String    @id @default(cuid())
+  id          String   @id @default(cuid())
   name        String
   description String?
   image       String?
   parentId    String?
-  isActive    Boolean   @default(true)
-  sortOrder   Int       @default(0)
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
-  parent      Category?  @relation("SubCategories", fields: [parentId], references: [id])
-  children    Category[] @relation("SubCategories")
-  products    Product[]
+  parent     Category?           @relation("SubCategories", fields: [parentId], references: [id])
+  children   Category[]          @relation("SubCategories")
+  products   Product[]
+  promotions PromotionCategory[] // Many-to-many relationship with promotions
 
   @@index([parentId])
   @@map("categories")
 }
 
 model Product {
-  id          String   @id @default(cuid())
-  categoryId  String?
-  sku         String   @unique
-  barcode     String?  @unique
-  name        String
-  description String?
-  price       Decimal  @db.Decimal(10, 2)
-  cost        Decimal? @db.Decimal(10, 2)
+  id             String   @id @default(cuid())
+  categoryId     String?
+  sku            String   @unique
+  barcode        String?  @unique
+  name           String
+  description    String?
+  price          Decimal  @db.Decimal(10, 2)
+  cost           Decimal? @db.Decimal(10, 2)
   compareAtPrice Decimal? @db.Decimal(10, 2)
-  
-  // Stock
-  trackInventory Boolean @default(true)
-  stock       Int      @default(0)
-  lowStockThreshold Int? @default(10)
-  
-  // Media
-  image       String?
-  images      String[]
-  
-  // Attributes
-  brand       String?
-  weight      Decimal? @db.Decimal(10, 2)
-  weightUnit  String?  @default("kg")
-  
-  // Tax
-  taxable     Boolean  @default(true)
-  taxRate     Decimal? @db.Decimal(5, 2)
-  
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
 
-  category    Category?   @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  orderItems  OrderItem[]
-  inventory   Inventory[]
+  // Stock
+  trackInventory    Boolean @default(true)
+  stock             Int     @default(0)
+  lowStockThreshold Int?    @default(10)
+
+  // Media
+  image  String?
+  images String[]
+
+  // Attributes
+  brand      String?
+  weight     Decimal? @db.Decimal(10, 2)
+  weightUnit String?  @default("kg")
+
+  // Tax
+  taxable Boolean @default(true)
+
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  category              Category?                   @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  orderItems            OrderItem[]
+  inventory             Inventory[]
   inventoryTransactions InventoryTransaction[]
-  variants    ProductVariant[]
-  variantDimensions ProductVariantDimension[]  // Variant dimensions (Size, Color, etc.)
-  variantCombinations ProductVariantCombination[]  // Actual SKU combinations
+  variants              ProductVariant[]
+  variantDimensions     ProductVariantDimension[] // Variant dimensions (Size, Color, etc.)
+  variantCombinations   ProductVariantCombination[] // Actual SKU combinations
+  productTaxes          ProductTax[] // Many-to-many relationship with taxes
+  promotions            PromotionProduct[] // Many-to-many relationship with promotions
+  invoiceItems          InvoiceItem[] // Invoice items referencing this product
+  billItems             BillItem[] // Bill items referencing this product
+  purchaseOrderItems    PurchaseOrderItem[] // Purchase order items referencing this product
+  salesOrderItems       SalesOrderItem[] // Sales order items referencing this product
+
+  // Promotion condition relationships
+  promotionConditionsX PromotionCondition[] @relation("PromotionConditionProductX") // Product X in Buy X Get Y
+  promotionConditionsY PromotionCondition[] @relation("PromotionConditionProductY") // Product Y in Buy X Get Y
+
+  // Partial quantity fixed price relationships
+  partialQuantityFixedPriceProducts PartialQuantityFixedPriceProduct[]
+
+  // Store-specific pricing
+  storePrices ProductStorePrice[] // Store-specific product prices
+
+  // NEW POS Relations
+  inventoryBatches InventoryBatch[] // Batch tracking
+  serialNumbers    SerialNumber[] // Serial number tracking
 
   @@index([categoryId])
   @@index([sku])
   @@map("products")
 }
 
-model ProductVariant {
-  id          String   @id @default(cuid())
-  productId   String
-  name        String   // e.g., "Size", "Color", "Material"
-  displayOrder Int     @default(0)
-  isRequired  Boolean  @default(false) // Must select this variant when ordering
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+// Store-specific product pricing
+model ProductStorePrice {
+  id        String @id @default(cuid())
+  productId String
+  storeId   String
 
-  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  items       ProductVariantItem[]
+  // Pricing
+  price          Decimal  @db.Decimal(10, 2)
+  cost           Decimal? @db.Decimal(10, 2)
+  compareAtPrice Decimal? @db.Decimal(10, 2)
+
+  // Override stock settings per store (optional)
+  lowStockThreshold Int?
+
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  store   Store   @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, storeId]) // One price per product per store
+  @@index([productId])
+  @@index([storeId])
+  @@index([isActive])
+  @@map("product_store_prices")
+}
+
+model ProductVariant {
+  id           String   @id @default(cuid())
+  productId    String
+  name         String // e.g., "Size", "Color", "Material"
+  displayOrder Int      @default(0)
+  isRequired   Boolean  @default(false) // Must select this variant when ordering
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  product Product              @relation(fields: [productId], references: [id], onDelete: Cascade)
+  items   ProductVariantItem[]
 
   @@index([productId])
   @@map("product_variants")
 }
 
 model ProductVariantItem {
-  id          String   @id @default(cuid())
-  variantId   String
-  value       String   // e.g., "Small", "Red", "Cotton"
-  priceAdjustment Decimal @default(0) @db.Decimal(10, 2) // Additional price for this option
-  sku         String?  // Optional unique SKU for this variant combination
-  stock       Int?     // Optional separate stock tracking for this variant
-  isActive    Boolean  @default(true)
-  displayOrder Int     @default(0)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id              String   @id @default(cuid())
+  variantId       String
+  value           String // e.g., "Small", "Red", "Cotton"
+  priceAdjustment Decimal  @default(0) @db.Decimal(10, 2) // Additional price for this option
+  sku             String? // Optional unique SKU for this variant combination
+  stock           Int? // Optional separate stock tracking for this variant
+  isActive        Boolean  @default(true)
+  displayOrder    Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
-  variant     ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
 
   @@index([variantId])
   @@map("product_variant_items")
@@ -139,32 +266,32 @@ model ProductVariantItem {
 
 // Master variant template (e.g., "Size", "Color", "Material")
 model VariantTemplate {
-  id          String   @id @default(cuid())
-  name        String   // e.g., "Size", "Color", "Material"
-  description String?  // Optional description
-  displayOrder Int     @default(0)
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id           String   @id @default(cuid())
+  name         String // e.g., "Size", "Color", "Material"
+  description  String? // Optional description
+  displayOrder Int      @default(0)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
-  options     VariantOption[]  // Options for this template
-  productDimensions ProductVariantDimension[]  // Products using this template
+  options           VariantOption[] // Options for this template
+  productDimensions ProductVariantDimension[] // Products using this template
 
   @@map("variant_templates")
 }
 
 // Master variant options (e.g., "Small", "Medium", "Large" for Size template)
 model VariantOption {
-  id          String   @id @default(cuid())
-  templateId  String
-  value       String   // e.g., "Small", "Red", "Cotton"
-  displayOrder Int     @default(0)
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id           String   @id @default(cuid())
+  templateId   String
+  value        String // e.g., "Small", "Red", "Cotton"
+  displayOrder Int      @default(0)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
-  template    VariantTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
-  combinationOptions ProductVariantCombinationOption[]  // Used in combinations
+  template           VariantTemplate                   @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  combinationOptions ProductVariantCombinationOption[] // Used in combinations
 
   @@index([templateId])
   @@map("variant_options")
@@ -177,18 +304,18 @@ model VariantOption {
 // Product variant dimensions (which variant types this product has)
 // Example: Product "T-Shirt" has dimensions: Size, Color
 model ProductVariantDimension {
-  id          String   @id @default(cuid())
-  productId   String
-  templateId  String
-  displayOrder Int     @default(0)
-  isRequired  Boolean  @default(true)  // Customer must select this dimension
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id           String   @id @default(cuid())
+  productId    String
+  templateId   String
+  displayOrder Int      @default(0)
+  isRequired   Boolean  @default(true) // Customer must select this dimension
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
-  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  template    VariantTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  product  Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  template VariantTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
 
-  @@unique([productId, templateId])  // Each template can only be used once per product
+  @@unique([productId, templateId]) // Each template can only be used once per product
   @@index([productId])
   @@index([templateId])
   @@map("product_variant_dimensions")
@@ -197,23 +324,31 @@ model ProductVariantDimension {
 // Product variant combinations (actual SKUs - Small+Red, Large+Blue, etc.)
 // Example: T-Shirt Small+Red = SKU "TSHIRT-S-RED", Price $19.99, Stock 10
 model ProductVariantCombination {
-  id                    String   @id @default(cuid())
-  productId             String
-  sku                   String   @unique
-  barcode               String?  @unique
-  price                 Decimal  @db.Decimal(10, 2)
-  cost                  Decimal? @db.Decimal(10, 2)
-  stock                 Int      @default(0)
-  lowStockThreshold     Int?     @default(10)
-  isActive              Boolean  @default(true)
-  image                 String?  // Optional image for this specific variant
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt
+  id                String   @id @default(cuid())
+  productId         String
+  sku               String   @unique
+  barcode           String?  @unique
+  price             Decimal  @db.Decimal(10, 2)
+  cost              Decimal? @db.Decimal(10, 2)
+  stock             Int      @default(0)
+  lowStockThreshold Int?     @default(10)
+  isActive          Boolean  @default(true)
+  image             String? // Optional image for this specific variant
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
-  product               Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  options               ProductVariantCombinationOption[]  // The option values (Small, Red, etc.)
-  orderItems            OrderItem[]  // Order items using this variant
-  inventoryTransactions InventoryTransaction[]  // Inventory transactions for this variant
+  product               Product                           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  options               ProductVariantCombinationOption[] // The option values (Small, Red, etc.)
+  orderItems            OrderItem[] // Order items using this variant
+  inventoryTransactions InventoryTransaction[] // Inventory transactions for this variant
+  invoiceItems          InvoiceItem[] // Invoice items using this variant
+  purchaseOrderItems    PurchaseOrderItem[] // Purchase order items using this variant
+  salesOrderItems       SalesOrderItem[] // Sales order items using this variant
+  storePrices           ProductVariantStorePrice[] // Store-specific variant prices
+
+  // NEW POS Relations
+  inventoryBatches InventoryBatch[] // Batch tracking
+  serialNumbers    SerialNumber[] // Serial number tracking
 
   @@index([productId])
   @@index([sku])
@@ -221,118 +356,208 @@ model ProductVariantCombination {
   @@map("product_variant_combinations")
 }
 
+// Store-specific variant pricing
+model ProductVariantStorePrice {
+  id                   String @id @default(cuid())
+  variantCombinationId String
+  storeId              String
+
+  // Pricing
+  price Decimal  @db.Decimal(10, 2)
+  cost  Decimal? @db.Decimal(10, 2)
+
+  // Override stock settings per store (optional)
+  stock             Int?
+  lowStockThreshold Int?
+
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  variantCombination ProductVariantCombination @relation(fields: [variantCombinationId], references: [id], onDelete: Cascade)
+  store              Store                     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@unique([variantCombinationId, storeId]) // One price per variant per store
+  @@index([variantCombinationId])
+  @@index([storeId])
+  @@index([isActive])
+  @@map("product_variant_store_prices")
+}
+
 // Links a combination to specific option values
 // Example: Combination "TSHIRT-S-RED" has options: optionId for "Small" + optionId for "Red"
 model ProductVariantCombinationOption {
   id            String   @id @default(cuid())
   combinationId String
-  optionId      String   // Points to VariantOption (Small, Red, etc.)
+  optionId      String // Points to VariantOption (Small, Red, etc.)
   createdAt     DateTime @default(now())
 
-  combination   ProductVariantCombination @relation(fields: [combinationId], references: [id], onDelete: Cascade)
-  option        VariantOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+  combination ProductVariantCombination @relation(fields: [combinationId], references: [id], onDelete: Cascade)
+  option      VariantOption             @relation(fields: [optionId], references: [id], onDelete: Cascade)
 
-  @@unique([combinationId, optionId])  // Each option can only appear once per combination
+  @@unique([combinationId, optionId]) // Each option can only appear once per combination
   @@index([combinationId])
   @@index([optionId])
   @@map("product_variant_combination_options")
 }
 
 model Customer {
-  id          String   @id @default(cuid())
-  firstName   String
-  lastName    String
-  email       String?  @unique
-  phone       String?
-  
+  id        String  @id @default(cuid())
+  firstName String
+  lastName  String
+  email     String? @unique
+  phone     String?
+
   // Address
-  address     String?
-  city        String?
-  state       String?
-  zipCode     String?
-  country     String?
-  
+  address String?
+  city    String?
+  state   String?
+  zipCode String?
+  country String?
+
   // Loyalty
-  loyaltyPoints Int    @default(0)
-  totalSpent  Decimal  @default(0) @db.Decimal(10, 2)
-  visitCount  Int      @default(0)
-  
-  notes       String?
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  loyaltyPoints Int       @default(0)
+  loyaltyTierId String? // NEW: Link to loyalty tier
+  totalSpent    Decimal   @default(0) @db.Decimal(10, 2)
+  visitCount    Int       @default(0)
+  lastVisitDate DateTime? // NEW: Track last visit
 
-  orders      Order[]
+  // Customer Type - NEW
+  customerType String   @default("RETAIL") // RETAIL, WHOLESALE, VIP, CORPORATE
+  tags         String[] @default([]) // NEW: Customer tags
 
+  // B2B Fields - NEW
+  creditLimit    Decimal? @db.Decimal(10, 2)
+  paymentTerms   Int?     @default(0) // Days (e.g., Net 30)
+  accountBalance Decimal  @default(0) @db.Decimal(10, 2)
+
+  // Birthday promotions - NEW
+  birthday DateTime?
+
+  notes     String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  loyaltyTier         LoyaltyTier?         @relation(fields: [loyaltyTierId], references: [id], onDelete: SetNull)
+  orders              Order[]
+  promotionUsages     PromotionUsage[] // Track promotion usage per customer
+  invoices            Invoice[] // Customer invoices
+  salesOrders         SalesOrder[] // Customer sales orders
+  appointments        Appointment[] // Customer appointments
+  projects            Project[] // Projects for this client
+  giftCards           GiftCard[] // NEW: Customer's gift cards
+  couponUsages        CouponUsage[] // NEW: Coupon usage tracking
+  loyaltyTransactions LoyaltyTransaction[] // NEW: Loyalty transaction history
+
+  @@index([loyaltyTierId])
+  @@index([customerType])
   @@map("customers")
 }
 
 model Order {
-  id          String      @id @default(cuid())
+  id          String  @id @default(cuid())
   storeId     String
   customerId  String?
-  employeeId  String?     // Employee who created the order
-  posDeviceId String?     // POS device used for the order
-  orderNumber String      @unique
-  
+  employeeId  String? // Employee who created the order
+  posDeviceId String? // POS device used for the order
+  orderNumber String  @unique
+
+  // Order Type - NEW
+  orderType OrderType @default(WALK_IN)
+
+  // Dine-in specific
+  tableNumber String? // For dine-in orders
+  guestCount  Int? // Number of guests
+
+  // Delivery specific
+  deliveryAddress String?
+  deliveryFee     Decimal? @default(0) @db.Decimal(10, 2)
+
   // Amounts
-  subtotal    Decimal     @db.Decimal(10, 2)
-  tax         Decimal     @db.Decimal(10, 2)
-  discount    Decimal     @default(0) @db.Decimal(10, 2)
-  tip         Decimal     @default(0) @db.Decimal(10, 2)
-  total       Decimal     @db.Decimal(10, 2)
-  
+  subtotal Decimal @db.Decimal(10, 2)
+  tax      Decimal @db.Decimal(10, 2)
+  discount Decimal @default(0) @db.Decimal(10, 2)
+  tip      Decimal @default(0) @db.Decimal(10, 2)
+  total    Decimal @db.Decimal(10, 2)
+
   // Order Status
-  status      OrderStatus @default(PENDING)
-  
+  status OrderStatus @default(PENDING)
+
   // Payment Status (calculated from payments)
   paymentStatus PaymentStatus @default(PENDING)
-  
+
   // Fulfillment
   fulfillmentStatus FulfillmentStatus @default(PENDING)
-  
-  // Refund
-  isRefund         Boolean  @default(false)
-  originalOrderId  String?  // Reference to original order if this is a refund
-  
-  notes       String?
-  createdBy   String?
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
 
-  store       Store       @relation(fields: [storeId], references: [id])
-  customer    Customer?   @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  employee    Employee?   @relation(fields: [employeeId], references: [id], onDelete: SetNull)
-  posDevice   PosDevice?  @relation(fields: [posDeviceId], references: [id], onDelete: SetNull)
-  items       OrderItem[]
-  payments    Payment[]
+  // Refund
+  isRefund        Boolean @default(false)
+  originalOrderId String? // Reference to original order if this is a refund
+
+  // Suspend/Hold - NEW
+  isSuspended Boolean   @default(false)
+  suspendedAt DateTime?
+  suspendedBy String? // Employee ID who suspended
+
+  // Gift Card/Coupon - NEW
+  appliedCouponCode     String? // Coupon code applied
+  appliedGiftCardNumber String? // Gift card used
+
+  notes     String?
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  store           Store            @relation(fields: [storeId], references: [id])
+  customer        Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  employee        Employee?        @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  posDevice       PosDevice?       @relation(fields: [posDeviceId], references: [id], onDelete: SetNull)
+  items           OrderItem[]
+  payments        Payment[]
+  promotionUsages PromotionUsage[] // Track promotion usage per order
+  invoice         Invoice? // One-to-one relationship with invoice
+  deliveryOrder   DeliveryOrder?   @relation(fields: [deliveryOrderId], references: [id]) // One-to-one for delivery orders
+  deliveryOrderId String?
 
   @@index([storeId])
   @@index([customerId])
   @@index([employeeId])
   @@index([posDeviceId])
   @@index([orderNumber])
+  @@index([orderType])
+  @@index([isSuspended])
   @@index([createdAt])
   @@index([originalOrderId])
   @@map("orders")
 }
 
 model OrderItem {
-  id          String  @id @default(cuid())
-  orderId     String
-  productId   String
-  variantCombinationId String?  // Optional: if ordering a specific variant combination
-  quantity    Int
-  price       Decimal @db.Decimal(10, 2)
-  tax         Decimal @default(0) @db.Decimal(10, 2)
-  discount    Decimal @default(0) @db.Decimal(10, 2)
-  subtotal    Decimal @db.Decimal(10, 2)
-  refundedQty Int     @default(0) // Track how many have been refunded
-  notes       String?
-  createdAt   DateTime @default(now())
+  id                   String  @id @default(cuid())
+  orderId              String
+  productId            String
+  variantCombinationId String? // Optional: if ordering a specific variant combination
+  quantity             Int
+  unitType             String? @default("piece") // NEW: Unit (piece, kg, lb, etc.)
+  price                Decimal @db.Decimal(10, 2)
+  tax                  Decimal @default(0) @db.Decimal(10, 2)
+  discount             Decimal @default(0) @db.Decimal(10, 2)
+  subtotal             Decimal @db.Decimal(10, 2)
+  refundedQty          Int     @default(0) // Track how many have been refunded
 
-  order      Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  product    Product @relation(fields: [productId], references: [id])
+  // Kitchen/Modifiers - NEW
+  modifiers           String? @db.Text // JSON: [{name: "Extra Cheese", price: 1.50}]
+  specialInstructions String? // Kitchen notes
+
+  // Batch/Serial tracking - NEW
+  batchNumber  String?
+  serialNumber String?
+
+  notes     String?
+  createdAt DateTime @default(now())
+
+  order              Order                      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product            Product                    @relation(fields: [productId], references: [id])
   variantCombination ProductVariantCombination? @relation(fields: [variantCombinationId], references: [id])
 
   @@index([orderId])
@@ -345,30 +570,32 @@ model Payment {
   id              String        @id @default(cuid())
   orderId         String
   amount          Decimal       @db.Decimal(10, 2)
-  paymentMethod   PaymentMethod
+  paymentMethodId String
   paymentStatus   PaymentStatus @default(COMPLETED)
   transactionId   String?
   reference       String?
   notes           String?
   createdAt       DateTime      @default(now())
 
-  order           Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order         Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  paymentMethod PaymentMethod @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
 
   @@index([orderId])
+  @@index([paymentMethodId])
   @@map("payments")
 }
 
 model Inventory {
-  id          String   @id @default(cuid())
-  storeId     String
-  productId   String
-  quantity    Int
+  id            String    @id @default(cuid())
+  storeId       String
+  productId     String
+  quantity      Int
   lastRestocked DateTime?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
-  store       Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  store   Store   @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
   @@unique([storeId, productId])
   @@index([storeId])
@@ -377,40 +604,280 @@ model Inventory {
 }
 
 model Employee {
-  id          String   @id @default(cuid())
-  userId      String?  @unique // Link to User account in main database (if login enabled)
-  firstName   String
-  lastName    String
-  email       String?  @unique // Made optional - can be null or auto-generated internal email
-  phone       String?
-  role        String
-  hourlyRate  Decimal? @db.Decimal(10, 2)
-  isActive    Boolean  @default(true)
-  hiredAt     DateTime?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id              String    @id @default(cuid())
+  userId          String?   @unique // Link to User account in main database (if login enabled)
+  firstName       String
+  lastName        String
+  email           String?   @unique // Made optional - can be null or auto-generated internal email
+  phone           String?
+  roleId          String? // Optional foreign key to Role table
+  role            String // Keep the old string field for backward compatibility
+  hourlyRate      Decimal?  @db.Decimal(10, 2)
+  isActive        Boolean   @default(true)
+  hiredAt         DateTime?
+  allowedStoreIds String[]  @default([]) // Empty array = access all stores, otherwise only listed stores
+  
+  // PIN Authentication for POS
+  pin             String? // Hashed 4-6 digit PIN
+  pinSalt         String? // Salt for PIN hashing
+  pinAttempts     Int       @default(0) // Failed attempts counter
+  pinLockedUntil  DateTime? // Lock until this time after too many failed attempts
+  
+  // POS Permissions
+  canProcessRefunds  Boolean  @default(false)
+  canApplyDiscounts  Boolean  @default(true)
+  canOpenCashDrawer  Boolean  @default(true)
+  canVoidOrders      Boolean  @default(false)
+  canAccessReports   Boolean  @default(false)
+  maxDiscountPercent Decimal? @db.Decimal(5, 2)
+  
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
-  attendances EmployeeAttendance[]
-  orders      Order[]
+  roleRef                Role?                 @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  attendances            EmployeeAttendance[]
+  orders                 Order[]
+  createdJournalEntries  JournalEntry[]        @relation("CreatedJournalEntries")
+  approvedJournalEntries JournalEntry[]        @relation("ApprovedJournalEntries")
+  appointmentResources   AppointmentResource[] // If employee is a schedulable resource
+  appointments           Appointment[] // Appointments managed by this employee
 
+  // Project management relations
+  managedProjects    Project[]        @relation("ProjectManager")
+  projectMemberships ProjectMember[]
+  assignedTasks      Task[]           @relation("TaskAssignee")
+  reportedTasks      Task[]           @relation("TaskReporter")
+  timesheets         Timesheet[]
+  approvedTimesheets Timesheet[]      @relation("TimesheetApprover")
+  rejectedTimesheets Timesheet[]      @relation("TimesheetRejecter")
+  projectComments    ProjectComment[]
+  taskComments       TaskComment[]
+  taskHistory        TaskHistory[]
+  projectHistory     ProjectHistory[]
+
+  // POS Relations
+  cashDrawerSessions CashDrawerSession[]
+  sessions           EmployeeSession[] @relation("EmployeeSessions")
+
+  @@index([roleId])
   @@map("employees")
 }
 
-model EmployeeAttendance {
-  id          String             @id @default(cuid())
-  employeeId  String
-  storeId     String?            // Optional: which store they clocked in at
-  clockIn     DateTime
-  clockOut    DateTime?
-  status      AttendanceStatus   @default(PRESENT)
-  workHours   Decimal?           @db.Decimal(5, 2) // Calculated hours worked
-  notes       String?            // Reason for absence, late arrival, etc.
-  approvedBy  String?            // UserId who approved absence/leave
-  createdAt   DateTime           @default(now())
-  updatedAt   DateTime           @updatedAt
+// ====================================
+// PROMOTION SYSTEM
+// ====================================
 
-  employee    Employee           @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  store       Store?             @relation(fields: [storeId], references: [id], onDelete: SetNull)
+model Promotion {
+  id            String   @id @default(cuid())
+  name          String
+  description   String?
+  promotionType String // One of the 12 promotion types
+  discountValue Decimal  @db.Decimal(10, 2)
+  discountType  String // 'percentage' or 'fixed'
+  minQuantity   Int?
+  maxQuantity   Int?
+  minAmount     Decimal? @db.Decimal(10, 2)
+  maxAmount     Decimal? @db.Decimal(10, 2)
+  startDate     DateTime
+  endDate       DateTime
+  isActive      Boolean  @default(true)
+  maxUses       Int?
+  usageCount    Int      @default(0)
+
+  // Relationships
+  storeId String
+  store   Store  @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  // Product relationships for combination promotions
+  products   PromotionProduct[]
+  categories PromotionCategory[]
+
+  // Usage tracking
+  usages PromotionUsage[]
+
+  // Conditions for complex promotions (Buy X Get Y)
+  conditions PromotionCondition[]
+
+  // Quantity discount tiers
+  quantityDiscounts PromotionQuantityDiscount[]
+
+  // Quantity discount amounts (fixed price discounts)
+  quantityDiscountAmounts PromotionQuantityDiscountAmount[]
+
+  // Partial quantity fixed price promotions
+  partialQuantityFixedPrices PartialQuantityFixedPrice[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([storeId])
+  @@index([promotionType])
+  @@index([startDate, endDate])
+  @@index([isActive])
+  @@map("promotions")
+}
+
+model PromotionProduct {
+  id          String  @id @default(cuid())
+  promotionId String
+  productId   String
+  quantity    Int? // For buy X get Y promotions
+  isRequired  Boolean @default(false) // For combination promotions
+  isFree      Boolean @default(false) // For free product promotions
+
+  promotion Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  product   Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([promotionId, productId])
+  @@index([promotionId])
+  @@index([productId])
+  @@map("promotion_products")
+}
+
+model PromotionCategory {
+  id          String @id @default(cuid())
+  promotionId String
+  categoryId  String
+
+  promotion Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  category  Category  @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([promotionId, categoryId])
+  @@index([promotionId])
+  @@index([categoryId])
+  @@map("promotion_categories")
+}
+
+model PromotionUsage {
+  id             String   @id @default(cuid())
+  promotionId    String
+  orderId        String? // If connected to orders
+  customerId     String? // If you track customers
+  discountAmount Decimal  @db.Decimal(10, 2)
+  usedAt         DateTime @default(now())
+
+  promotion Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  order     Order?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  customer  Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  @@index([promotionId])
+  @@index([orderId])
+  @@index([customerId])
+  @@index([usedAt])
+  @@map("promotion_usages")
+}
+
+model PromotionCondition {
+  id          String   @id @default(cuid())
+  promotionId String
+  productXId  String? // Product X (required product)
+  operator    String   @default("greater_than_or_eql") // 'greater_than_or_eql', 'equal', 'greater_than'
+  quantityX   Decimal  @db.Decimal(10, 2) // Required quantity of Product X
+  productYId  String? // Product Y (free/discounted product)
+  quantityY   Decimal? @db.Decimal(10, 2) // Free/discounted quantity of Product Y
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  promotion Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  productX  Product?  @relation("PromotionConditionProductX", fields: [productXId], references: [id], onDelete: SetNull)
+  productY  Product?  @relation("PromotionConditionProductY", fields: [productYId], references: [id], onDelete: SetNull)
+
+  @@index([promotionId])
+  @@index([productXId])
+  @@index([productYId])
+  @@index([isActive])
+  @@map("promotion_conditions")
+}
+
+model PromotionQuantityDiscount {
+  id              String   @id @default(cuid())
+  promotionId     String // Link to promotion
+  quantity        Int // Required quantity threshold
+  discountPercent Decimal  @db.Decimal(5, 2) // Discount percentage (0-100)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  promotion Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+
+  @@index([promotionId])
+  @@index([quantity])
+  @@index([isActive])
+  @@map("promotion_quantity_discounts")
+}
+
+model PromotionQuantityDiscountAmount {
+  id            String   @id @default(cuid())
+  promotionId   String // Link to promotion
+  quantity      Int // Required quantity threshold
+  discountPrice Decimal  @db.Decimal(10, 2) // Fixed discount amount
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  promotion Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+
+  @@index([promotionId])
+  @@index([quantity])
+  @@index([isActive])
+  @@map("promotion_quantity_discount_amounts")
+}
+
+model PartialQuantityFixedPrice {
+  id          String   @id @default(cuid())
+  promotionId String // Link to promotion
+  operator    String   @default("greater_than_or_eql") // 'greater_than_or_eql'
+  quantity    Int // Quantity/Multiply
+  quantityAmt Int      @default(0) // Max Quantity
+  fixedPrice  Decimal  @db.Decimal(10, 2) // Fixed Price
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  promotion Promotion                          @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  products  PartialQuantityFixedPriceProduct[] // Many-to-many relationship with products
+
+  @@index([promotionId])
+  @@index([quantity])
+  @@index([isActive])
+  @@map("partial_quantity_fixed_prices")
+}
+
+model PartialQuantityFixedPriceProduct {
+  id                          String   @id @default(cuid())
+  partialQuantityFixedPriceId String
+  productId                   String
+  createdAt                   DateTime @default(now())
+
+  partialQuantityFixedPrice PartialQuantityFixedPrice @relation(fields: [partialQuantityFixedPriceId], references: [id], onDelete: Cascade)
+  product                   Product                   @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([partialQuantityFixedPriceId, productId])
+  @@index([partialQuantityFixedPriceId])
+  @@index([productId])
+  @@map("partial_quantity_fixed_price_products")
+}
+
+model EmployeeAttendance {
+  id         String           @id @default(cuid())
+  employeeId String
+  storeId    String? // Optional: which store they clocked in at
+  clockIn    DateTime
+  clockOut   DateTime?
+  status     AttendanceStatus @default(PRESENT)
+  workHours  Decimal?         @db.Decimal(5, 2) // Calculated hours worked
+  notes      String? // Reason for absence, late arrival, etc.
+  approvedBy String? // UserId who approved absence/leave
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  store    Store?   @relation(fields: [storeId], references: [id], onDelete: SetNull)
 
   @@index([employeeId])
   @@index([storeId])
@@ -420,26 +887,32 @@ model EmployeeAttendance {
 }
 
 model InventoryTransaction {
-  id                    String   @id @default(cuid())
-  productId             String
-  variantCombinationId  String?  // NEW: Optional variant combination reference
-  storeId               String
-  type                  InventoryTransactionType
-  quantity              Int
-  previousStock         Int
-  newStock              Int
-  reason                String?
-  referenceNumber       String?
-  notes                 String?
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt
+  id                   String                   @id @default(cuid())
+  productId            String
+  variantCombinationId String? // Optional variant combination reference
+  purchaseOrderItemId  String? // Optional: Link to purchase order item that triggered this transaction
+  salesOrderItemId     String? // Optional: Link to sales order item that triggered this transaction
+  storeId              String
+  type                 InventoryTransactionType
+  quantity             Int
+  previousStock        Int
+  newStock             Int
+  reason               String?
+  referenceNumber      String?
+  notes                String?
+  createdAt            DateTime                 @default(now())
+  updatedAt            DateTime                 @updatedAt
 
-  product               Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  variantCombination    ProductVariantCombination? @relation(fields: [variantCombinationId], references: [id], onDelete: Cascade)
-  store                 Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  product            Product                    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantCombination ProductVariantCombination? @relation(fields: [variantCombinationId], references: [id], onDelete: Cascade)
+  purchaseOrderItem  PurchaseOrderItem?         @relation(fields: [purchaseOrderItemId], references: [id], onDelete: SetNull)
+  salesOrderItem     SalesOrderItem?            @relation(fields: [salesOrderItemId], references: [id], onDelete: SetNull)
+  store              Store                      @relation(fields: [storeId], references: [id], onDelete: Cascade)
 
   @@index([productId])
   @@index([variantCombinationId])
+  @@index([purchaseOrderItemId])
+  @@index([salesOrderItemId])
   @@index([storeId])
   @@index([type])
   @@index([createdAt])
@@ -447,33 +920,116 @@ model InventoryTransaction {
 }
 
 model PosDevice {
-  id              String   @id @default(cuid())
-  storeId         String
-  deviceName      String   // e.g., "Counter 1", "Register A"
-  deviceCode      String   @unique // Unique code for device identification
-  deviceType      String?  // e.g., "TABLET", "DESKTOP", "MOBILE"
-  macAddress      String?  // Physical device MAC address
-  ipAddress       String?  // Current IP address
-  allowedUserIds  String[] // Array of employee/user IDs allowed to use this device
-  allowPayment    Boolean  @default(true) // Allow this device to process payments
-  allowRefund     Boolean  @default(false) // Allow this device to process refunds
-  allowDiscount   Boolean  @default(true) // Allow this device to apply discounts
-  allowVoid       Boolean  @default(false) // Allow this device to void orders
-  requirePin      Boolean  @default(false) // Require PIN for authentication
-  pin             String?  // Optional PIN for device access
-  isActive        Boolean  @default(true)
+  id          String  @id @default(cuid())
+  storeId     String
+  deviceName  String // e.g., "Counter 1", "Register A"
+  deviceCode  String  @unique // Unique code for device identification
+  deviceType  String? // e.g., "TABLET", "DESKTOP", "MOBILE", "KIOSK"
+  macAddress  String? // Physical device MAC address
+  ipAddress   String? // Current IP address
+  
+  // API Authentication
+  apiKey     String  @unique // API key for device authentication
+  apiKeyHash String // Hashed version for security
+  
+  // Device Configuration
+  allowedUserIds             String[] // Array of employee/user IDs allowed to use this device
+  allowDiscounts             Boolean  @default(true)
+  maxDiscountPercent         Decimal? @db.Decimal(5, 2)
+  requireManagerForDiscount  Boolean  @default(false)
+  requireCustomerForOrders   Boolean  @default(false)
+  autoLogoutMinutes          Int      @default(30)
+  printReceiptAutomatically  Boolean  @default(true)
+  printKitchenTicket         Boolean  @default(false)
+  allowRefunds               Boolean  @default(true)
+  requireManagerForRefund    Boolean  @default(true)
+  allowCashDrawerOpen        Boolean  @default(true)
+  requireManagerForCashDrawer Boolean @default(true)
+  allowSuspendOrder          Boolean  @default(true)
+  allowTips                  Boolean  @default(true)
+  suggestedTipPercents       String? // JSON: [15, 18, 20]
+  enableOfflineMode          Boolean  @default(true)
+  syncIntervalMinutes        Int      @default(5)
+  
+  // Legacy fields (kept for backward compatibility)
+  allowPayment Boolean @default(true) // Allow this device to process payments
+  allowRefund  Boolean @default(false) // Allow this device to process refunds
+  allowDiscount Boolean @default(true) // Allow this device to apply discounts
+  allowVoid    Boolean @default(false) // Allow this device to void orders
+  requirePin   Boolean @default(false) // Require PIN for authentication
+  pin          String? // Optional PIN for device access
+  
+  // Receipt Configuration
+  receiptLogoUrl          String?
+  receiptHeaderText       String?
+  receiptFooterText       String?
+  receiptShowTaxBreakdown Boolean @default(true)
+  receiptShowEmployeeName Boolean @default(true)
+  
+  // Hardware Configuration
+  printerType           String? // THERMAL, INKJET, LASER
+  printerConnectionType String? // USB, NETWORK, BLUETOOTH
+  printerIpAddress      String?
+  cashDrawerEnabled     Boolean @default(true)
+  barcodeReaderEnabled  Boolean @default(true)
+  cardReaderEnabled     Boolean @default(true)
+  cardReaderType        String? // STRIPE_TERMINAL, SQUARE, CLOVER
+  
+  // Status & Sync
+  isActive        Boolean   @default(true)
+  isOnline        Boolean   @default(false)
+  lastSyncAt      DateTime?
+  lastHeartbeatAt DateTime?
   lastActiveAt    DateTime? // Last time device was used
-  notes           String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  store           Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  orders          Order[]
+  store              Store                   @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  orders             Order[]
+  cashDrawerSessions CashDrawerSession[]
+  sessions           EmployeeSession[]       @relation("DeviceSessions")
+  syncQueue          PosSyncQueue[]
+  instructions       PosDeviceInstruction[]  // Remote instructions for this device
 
   @@index([storeId])
   @@index([deviceCode])
+  @@index([apiKey])
   @@index([isActive])
+  @@index([isOnline])
+  @@index([lastSyncAt])
   @@map("pos_devices")
+}
+
+model PosDeviceInstruction {
+  id              String   @id @default(cuid())
+  deviceId        String
+  device          PosDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  
+  instructionType String   // "SYNC", "RESTART", "UPDATE_CONFIG", "CLOSE_SHIFT", "PRINT_REPORT", "CLEAR_CACHE", "SHOW_MESSAGE", etc.
+  priority        String   @default("NORMAL") // "LOW", "NORMAL", "HIGH", "CRITICAL"
+  status          String   @default("PENDING") // "PENDING", "ACKNOWLEDGED", "COMPLETED", "FAILED", "CANCELLED"
+  
+  payload         Json?    // Additional data for the instruction
+  
+  // Tracking
+  createdBy       String?  // User who created the instruction
+  createdAt       DateTime @default(now())
+  acknowledgedAt  DateTime?
+  completedAt     DateTime?
+  failedAt        DateTime?
+  
+  result          Json?    // Result data from device execution
+  errorMessage    String?  // Error message if failed
+  
+  // Expiry
+  expiresAt       DateTime? // Instruction expires after this time
+  
+  @@index([deviceId, status])
+  @@index([deviceId, createdAt])
+  @@index([status, expiresAt])
+  @@map("pos_device_instructions")
 }
 
 // Enums
@@ -485,14 +1041,10 @@ enum OrderStatus {
   REFUNDED
 }
 
-enum PaymentMethod {
-  CASH
-  CREDIT_CARD
-  DEBIT_CARD
-  MOBILE_PAYMENT
-  BANK_TRANSFER
-  CHECK
-  OTHER
+enum CashRoundMethod {
+  up
+  down
+  nearest
 }
 
 enum PaymentStatus {
@@ -516,12 +1068,2182 @@ enum InventoryTransactionType {
 }
 
 enum AttendanceStatus {
-  PRESENT       // Normal attendance
-  ABSENT        // Unexcused absence
-  LATE          // Arrived late
-  SICK_LEAVE    // Medical leave
-  VACATION      // Approved vacation
+  PRESENT // Normal attendance
+  ABSENT // Unexcused absence
+  LATE // Arrived late
+  SICK_LEAVE // Medical leave
+  VACATION // Approved vacation
   PERSONAL_LEAVE // Personal day off
-  HALF_DAY      // Worked half day
-  EMERGENCY     // Emergency leave
+  HALF_DAY // Worked half day
+  EMERGENCY // Emergency leave
+}
+
+enum TaxType {
+  INCLUDE // Tax included in price
+  EXCLUDE // Tax added to price
+}
+
+enum JournalEntryStatus {
+  DRAFT
+  POSTED
+  VOID
+}
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+enum AccountCategory {
+  CURRENT_ASSET
+  NON_CURRENT_ASSET
+  CURRENT_LIABILITY
+  NON_CURRENT_LIABILITY
+  EQUITY
+  OPERATING_REVENUE
+  NON_OPERATING_REVENUE
+  OPERATING_EXPENSE
+  NON_OPERATING_EXPENSE
+  COST_OF_GOODS_SOLD
+}
+
+// ====================================
+// ACCOUNTING / JOURNAL ENTRIES
+// ====================================
+
+model JournalEntry {
+  id          String             @id @default(cuid())
+  storeId     String             @map("store_id")
+  entryNumber String             @unique // Auto-generated: JE-2024-001
+  date        DateTime           @default(now())
+  description String
+  reference   String? // External reference (invoice #, receipt #, etc.)
+  status      JournalEntryStatus @default(DRAFT)
+
+  // Relations
+  store        Store              @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  lineItems    JournalEntryLine[]
+  createdBy    Employee           @relation("CreatedJournalEntries", fields: [createdById], references: [id])
+  createdById  String
+  approvedBy   Employee?          @relation("ApprovedJournalEntries", fields: [approvedById], references: [id])
+  approvedById String?
+
+  // Metadata
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  approvedAt DateTime?
+
+  @@index([storeId])
+  @@index([date])
+  @@index([status])
+  @@index([createdById])
+  @@index([approvedById])
+  @@map("journal_entries")
+}
+
+model JournalEntryLine {
+  id             String  @id @default(cuid())
+  journalEntryId String
+  storeId        String  @map("store_id")
+  accountId      String
+  description    String?
+  debit          Decimal @default(0) @db.Decimal(12, 2)
+  credit         Decimal @default(0) @db.Decimal(12, 2)
+  lineNumber     Int // Order of lines in the entry
+
+  // Relations
+  journalEntry JournalEntry @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
+  store        Store        @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  account      Account      @relation(fields: [accountId], references: [id])
+
+  // Metadata
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([journalEntryId])
+  @@index([storeId])
+  @@index([accountId])
+  @@map("journal_entry_lines")
+}
+
+model Account {
+  id          String          @id @default(cuid())
+  code        String          @unique // e.g., "1000", "2000"
+  name        String // e.g., "Cash", "Accounts Payable"
+  type        AccountType
+  category    AccountCategory
+  description String?
+  isActive    Boolean         @default(true)
+  balance     Decimal         @default(0) @db.Decimal(12, 2)
+
+  // Relations
+  journalLines JournalEntryLine[]
+  parentId     String?
+  parent       Account?           @relation("AccountHierarchy", fields: [parentId], references: [id])
+  children     Account[]          @relation("AccountHierarchy")
+
+  // Metadata
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([code])
+  @@index([type])
+  @@index([category])
+  @@index([isActive])
+  @@index([parentId])
+  @@map("accounts")
+}
+
+// Account Mapping Configuration
+// Maps transaction types to specific chart of accounts for automatic journal entry creation
+model AccountMapping {
+  id       String @id @default(cuid())
+  tenantId String @unique // One mapping configuration per tenant
+
+  // JSON fields to store mapping configurations for different transaction types
+  purchaseOrderMappings Json? // { inventoryAssetAccountId, accountsPayableAccountId, inputTaxAccountId }
+  billMappings          Json? // { expenseAccountId, accountsPayableAccountId, inputTaxAccountId }
+  paymentMappings       Json? // { methodMappings: [{ methodId, methodName, accountId }] }
+  salesMappings         Json? // { revenueAccountId, accountsReceivableAccountId, outputTaxAccountId }
+  inventoryMappings     Json? // { inventoryAssetAccountId, cogsAccountId, adjustmentAccountId }
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("account_mappings")
+}
+
+// ====================================
+// ROLE-BASED ACCESS CONTROL (RBAC)
+// ====================================
+
+model Role {
+  id          String   @id @default(cuid())
+  name        String   @unique // e.g., "Administrator", "Store Manager", "Cashier"
+  description String?
+  isActive    Boolean  @default(true)
+  isDefault   Boolean  @default(false) // Default role for new employees
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  roleModules RoleModule[] // Modules this role can access
+  employees   Employee[] // Employees with this role
+
+  @@map("roles")
+}
+
+model Module {
+  id          String   @id @default(cuid())
+  name        String   @unique // e.g., "dashboard", "products", "inventory"
+  displayName String // e.g., "Dashboard", "Products", "Inventory"
+  description String?
+  category    String? // e.g., "core", "sales", "management"
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  roleModules RoleModule[] // Roles that can access this module
+
+  @@map("modules")
+}
+
+model RoleModule {
+  id        String   @id @default(cuid())
+  roleId    String
+  moduleId  String
+  canRead   Boolean  @default(false)
+  canWrite  Boolean  @default(false)
+  canDelete Boolean  @default(false)
+  canAdmin  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  module Module @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, moduleId])
+  @@index([roleId])
+  @@index([moduleId])
+  @@map("role_modules")
+}
+
+// ====================================
+// INVOICE & BILLING SYSTEM
+// ====================================
+
+model Invoice {
+  id            String  @id @default(cuid())
+  invoiceNumber String  @unique // Auto-generated: INV-2024-001
+  orderId       String? @unique // Optional: Link to order if invoice is from order
+  customerId    String? // Customer this invoice is for
+  storeId       String // Store that issued the invoice
+
+  // Invoice Details
+  invoiceDate DateTime  @default(now())
+  dueDate     DateTime? // Payment due date
+
+  // Billing Address
+  billTo        String? // Customer/Company name
+  billToEmail   String?
+  billToPhone   String?
+  billToAddress String?
+  billToCity    String?
+  billToState   String?
+  billToZipCode String?
+  billToCountry String?
+
+  // Business/From Address
+  billFrom        String? // Business name
+  billFromEmail   String?
+  billFromPhone   String?
+  billFromAddress String?
+  billFromCity    String?
+  billFromState   String?
+  billFromZipCode String?
+  billFromCountry String?
+
+  // Amounts
+  subtotal       Decimal @db.Decimal(10, 2)
+  taxAmount      Decimal @default(0) @db.Decimal(10, 2)
+  discountAmount Decimal @default(0) @db.Decimal(10, 2)
+  shippingAmount Decimal @default(0) @db.Decimal(10, 2)
+  tipAmount      Decimal @default(0) @db.Decimal(10, 2)
+  total          Decimal @db.Decimal(10, 2)
+  amountPaid     Decimal @default(0) @db.Decimal(10, 2)
+  amountDue      Decimal @db.Decimal(10, 2) // total - amountPaid
+
+  // Status
+  status        InvoiceStatus        @default(DRAFT)
+  paymentStatus InvoicePaymentStatus @default(UNPAID)
+
+  // Additional Info
+  notes  String? // Internal notes
+  terms  String? // Payment terms
+  footer String? // Footer text (e.g., "Thank you for your business")
+
+  // Metadata
+  issuedBy   String? // Employee who issued the invoice
+  sentAt     DateTime? // When invoice was sent to customer
+  paidAt     DateTime? // When invoice was fully paid
+  voidedAt   DateTime? // When invoice was voided
+  voidedBy   String? // Who voided the invoice
+  voidReason String? // Reason for voiding
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  order       Order?           @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  customer    Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  store       Store            @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  items       InvoiceItem[]
+  payments    InvoicePayment[]
+  salesOrders SalesOrder[] // Sales orders that reference this invoice
+
+  @@index([invoiceNumber])
+  @@index([orderId])
+  @@index([customerId])
+  @@index([storeId])
+  @@index([status])
+  @@index([paymentStatus])
+  @@index([invoiceDate])
+  @@index([dueDate])
+  @@map("invoices")
+}
+
+model InvoiceItem {
+  id                   String  @id @default(cuid())
+  invoiceId            String
+  productId            String? // Optional: reference to product
+  variantCombinationId String? // Optional: reference to variant
+
+  // Item Details
+  description    String // Product/service description
+  sku            String? // Product SKU
+  quantity       Decimal @db.Decimal(10, 3) // Support fractional quantities
+  unitPrice      Decimal @db.Decimal(10, 2)
+  taxAmount      Decimal @default(0) @db.Decimal(10, 2)
+  discountAmount Decimal @default(0) @db.Decimal(10, 2)
+  total          Decimal @db.Decimal(10, 2) // (quantity * unitPrice) + tax - discount
+
+  // Metadata
+  lineNumber Int // Order of items in invoice
+  notes      String? // Additional notes for this item
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  // Relations
+  invoice            Invoice                    @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  product            Product?                   @relation(fields: [productId], references: [id], onDelete: SetNull)
+  variantCombination ProductVariantCombination? @relation(fields: [variantCombinationId], references: [id], onDelete: SetNull)
+  taxes              InvoiceItemTax[] // Multiple taxes per invoice item
+
+  @@index([invoiceId])
+  @@index([productId])
+  @@index([variantCombinationId])
+  @@map("invoice_items")
+}
+
+// Invoice Item Tax Model - Junction table for multiple taxes per invoice item
+model InvoiceItemTax {
+  id            String @id @default(cuid())
+  invoiceItemId String
+  taxId         String
+
+  // Tax details (captured at time of invoice)
+  taxName   String
+  taxRate   Decimal @db.Decimal(5, 2)
+  taxType   TaxType
+  taxAmount Decimal @db.Decimal(10, 2)
+
+  // Metadata
+  createdAt DateTime @default(now())
+
+  // Relations
+  invoiceItem InvoiceItem @relation(fields: [invoiceItemId], references: [id], onDelete: Cascade)
+  tax         Tax         @relation(fields: [taxId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceItemId])
+  @@index([taxId])
+  @@map("invoice_item_taxes")
+}
+
+model InvoicePayment {
+  id        String @id @default(cuid())
+  invoiceId String
+
+  // Payment Details
+  amount          Decimal  @db.Decimal(10, 2)
+  paymentMethodId String? // Optional: reference to payment method
+  paymentMethod   String // Payment method name (for display)
+  paymentDate     DateTime @default(now())
+
+  // Transaction Info
+  transactionId String? // External transaction ID
+  reference     String? // Payment reference number
+  notes         String?
+
+  // Status
+  status PaymentStatus @default(COMPLETED)
+
+  // Metadata
+  createdBy String? // Employee who recorded payment
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  invoice          Invoice        @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  paymentMethodRef PaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: SetNull)
+
+  @@index([invoiceId])
+  @@index([paymentMethodId])
+  @@index([paymentDate])
+  @@index([status])
+  @@map("invoice_payments")
+}
+
+// Invoice Status Enum
+enum InvoiceStatus {
+  DRAFT // Invoice created but not finalized
+  SENT // Invoice sent to customer
+  VIEWED // Customer viewed the invoice
+  PARTIALLY_PAID // Partial payment received
+  PAID // Fully paid
+  OVERDUE // Past due date and unpaid
+  VOID // Invoice cancelled/voided
+  REFUNDED // Invoice refunded
+}
+
+// Invoice Payment Status Enum
+enum InvoicePaymentStatus {
+  UNPAID // No payment received
+  PARTIALLY_PAID // Partial payment received
+  PAID // Fully paid
+  OVERDUE // Past due date
+  REFUNDED // Payment refunded
+}
+
+// =============================================================================
+// SUPPLIER & PURCHASE MANAGEMENT MODELS
+// =============================================================================
+
+// Supplier Model - Vendors we purchase from
+model Supplier {
+  id      String  @id @default(cuid())
+  name    String
+  email   String?
+  phone   String?
+  address String?
+  city    String?
+  state   String?
+  zipCode String?
+  country String?
+
+  // Business details
+  taxId          String? // Tax ID / VAT number
+  registrationNo String? // Business registration number
+
+  // Payment terms
+  paymentTerms String? // e.g., "Net 30", "Due on receipt"
+  creditLimit  Decimal? @db.Decimal(10, 2)
+
+  // Status
+  isActive Boolean @default(true)
+
+  // Metadata
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  bills          Bill[]
+  purchaseOrders PurchaseOrder[]
+
+  @@map("suppliers")
+}
+
+// Bill Model - Supplier invoices (what we owe)
+model Bill {
+  id         String @id @default(cuid())
+  billNumber String // e.g., "BILL-2024-0001"
+  supplierId String
+  storeId    String
+
+  // Bill details
+  billDate  DateTime
+  dueDate   DateTime?
+  reference String? // Supplier's invoice number
+
+  // Financial
+  subtotal   Decimal @db.Decimal(10, 2)
+  taxAmount  Decimal @db.Decimal(10, 2)
+  total      Decimal @db.Decimal(10, 2)
+  paidAmount Decimal @default(0) @db.Decimal(10, 2)
+  balanceDue Decimal @db.Decimal(10, 2)
+
+  // Status
+  status        BillStatus        @default(DRAFT)
+  paymentStatus BillPaymentStatus @default(UNPAID)
+
+  // Metadata
+  notes     String?
+  createdBy String? // Employee who created the bill
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  supplier Supplier      @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  store    Store         @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  items    BillItem[]
+  payments BillPayment[]
+
+  @@unique([billNumber, storeId])
+  @@index([supplierId])
+  @@index([storeId])
+  @@index([billDate])
+  @@index([status])
+  @@index([paymentStatus])
+  @@map("bills")
+}
+
+// Bill Item Model - Line items on supplier bills
+model BillItem {
+  id        String  @id @default(cuid())
+  billId    String
+  productId String?
+
+  // Item details
+  description String
+  quantity    Decimal @db.Decimal(10, 3)
+  unitPrice   Decimal @db.Decimal(10, 2)
+
+  // Amounts
+  subtotal  Decimal @db.Decimal(10, 2) // quantity * unitPrice
+  taxAmount Decimal @db.Decimal(10, 2)
+  total     Decimal @db.Decimal(10, 2) // subtotal + taxAmount
+
+  // Metadata
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  bill    Bill          @relation(fields: [billId], references: [id], onDelete: Cascade)
+  product Product?      @relation(fields: [productId], references: [id], onDelete: SetNull)
+  taxes   BillItemTax[]
+
+  @@index([billId])
+  @@index([productId])
+  @@map("bill_items")
+}
+
+// Bill Item Tax Model - Junction table for multiple taxes per bill item
+model BillItemTax {
+  id         String @id @default(cuid())
+  billItemId String
+  taxId      String
+
+  // Tax details
+  taxName   String
+  taxRate   Decimal @db.Decimal(5, 2)
+  taxType   TaxType
+  taxAmount Decimal @db.Decimal(10, 2)
+
+  // Metadata
+  createdAt DateTime @default(now())
+
+  // Relations
+  billItem BillItem @relation(fields: [billItemId], references: [id], onDelete: Cascade)
+  tax      Tax      @relation(fields: [taxId], references: [id], onDelete: Cascade)
+
+  @@index([billItemId])
+  @@index([taxId])
+  @@map("bill_item_taxes")
+}
+
+// Bill Payment Model - Payments made to suppliers
+model BillPayment {
+  id              String  @id @default(cuid())
+  billId          String
+  paymentMethodId String?
+
+  // Payment details
+  amount        Decimal  @db.Decimal(10, 2)
+  paymentDate   DateTime @default(now())
+  transactionId String? // External transaction ID
+  reference     String? // Payment reference number
+  notes         String?
+
+  // Status
+  status PaymentStatus @default(COMPLETED)
+
+  // Metadata
+  createdBy String? // Employee who recorded payment
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  bill             Bill           @relation(fields: [billId], references: [id], onDelete: Cascade)
+  paymentMethodRef PaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: SetNull)
+
+  @@index([billId])
+  @@index([paymentMethodId])
+  @@index([paymentDate])
+  @@index([status])
+  @@map("bill_payments")
+}
+
+// Purchase Order Model - Orders placed to suppliers
+model PurchaseOrder {
+  id         String @id @default(cuid())
+  poNumber   String // e.g., "PO-2024-0001"
+  supplierId String
+  storeId    String
+
+  // Order details
+  orderDate    DateTime
+  expectedDate DateTime?
+  receivedDate DateTime?
+  reference    String? // Supplier's quote/order reference
+
+  // Financial
+  subtotal  Decimal @db.Decimal(10, 2)
+  taxAmount Decimal @db.Decimal(10, 2)
+  total     Decimal @db.Decimal(10, 2)
+
+  // Status
+  status PurchaseOrderStatus @default(DRAFT)
+
+  // Metadata
+  notes      String?
+  createdBy  String? // Employee who created the PO
+  approvedBy String? // Employee who approved the PO
+  approvedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  // Relations
+  supplier Supplier            @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  store    Store               @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  items    PurchaseOrderItem[]
+
+  @@unique([poNumber, storeId])
+  @@index([supplierId])
+  @@index([storeId])
+  @@index([orderDate])
+  @@index([status])
+  @@map("purchase_orders")
+}
+
+// Purchase Order Item Model - Line items on purchase orders
+model PurchaseOrderItem {
+  id                   String  @id @default(cuid())
+  purchaseOrderId      String
+  productId            String?
+  variantCombinationId String? // Optional: specific variant combination
+
+  // Item details
+  description String
+  quantity    Decimal @db.Decimal(10, 3)
+  unitPrice   Decimal @db.Decimal(10, 2)
+  receivedQty Decimal @default(0) @db.Decimal(10, 3)
+
+  // Amounts
+  subtotal  Decimal @db.Decimal(10, 2) // quantity * unitPrice
+  taxAmount Decimal @db.Decimal(10, 2)
+  total     Decimal @db.Decimal(10, 2) // subtotal + taxAmount
+
+  // Metadata
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  purchaseOrder         PurchaseOrder              @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  product               Product?                   @relation(fields: [productId], references: [id], onDelete: SetNull)
+  variantCombination    ProductVariantCombination? @relation(fields: [variantCombinationId], references: [id], onDelete: SetNull)
+  taxes                 PurchaseOrderItemTax[]
+  inventoryTransactions InventoryTransaction[] // Track inventory movements when items are received
+
+  @@index([purchaseOrderId])
+  @@index([productId])
+  @@index([variantCombinationId])
+  @@map("purchase_order_items")
+}
+
+// Purchase Order Item Tax Model - Junction table for multiple taxes per PO item
+model PurchaseOrderItemTax {
+  id       String @id @default(cuid())
+  poItemId String
+  taxId    String
+
+  // Tax details
+  taxName   String
+  taxRate   Decimal @db.Decimal(5, 2)
+  taxType   TaxType
+  taxAmount Decimal @db.Decimal(10, 2)
+
+  // Metadata
+  createdAt DateTime @default(now())
+
+  // Relations
+  poItem PurchaseOrderItem @relation(fields: [poItemId], references: [id], onDelete: Cascade)
+  tax    Tax               @relation(fields: [taxId], references: [id], onDelete: Cascade)
+
+  @@index([poItemId])
+  @@index([taxId])
+  @@map("purchase_order_item_taxes")
+}
+
+// =======================
+// SALES ORDER MODELS
+// =======================
+
+// Sales Order Model - Main sales order document (similar to PO but for sales)
+model SalesOrder {
+  id         String @id @default(cuid())
+  soNumber   String // e.g., "SO-2024-0001"
+  customerId String
+  storeId    String
+
+  // Order details
+  orderDate            DateTime
+  deliveryDate         DateTime?
+  expectedDeliveryDate DateTime?
+  reference            String? // Customer's PO or reference number
+
+  // Financial
+  subtotal  Decimal @db.Decimal(10, 2)
+  taxAmount Decimal @db.Decimal(10, 2)
+  total     Decimal @db.Decimal(10, 2)
+
+  // Status
+  status SalesOrderStatus @default(DRAFT)
+
+  // Invoice tracking
+  invoiceId String? // Link to invoice when created
+
+  // Metadata
+  notes      String?
+  createdBy  String? // Employee who created the SO
+  approvedBy String? // Employee who approved the SO
+  approvedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  // Relations
+  customer Customer         @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  store    Store            @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  items    SalesOrderItem[]
+  invoice  Invoice?         @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+
+  @@unique([soNumber, storeId])
+  @@index([customerId])
+  @@index([storeId])
+  @@index([orderDate])
+  @@index([status])
+  @@index([invoiceId])
+  @@map("sales_orders")
+}
+
+// Sales Order Item Model - Line items on sales orders
+model SalesOrderItem {
+  id                   String  @id @default(cuid())
+  salesOrderId         String
+  productId            String?
+  variantCombinationId String? // Optional: specific variant combination
+
+  // Item details
+  description  String
+  quantity     Decimal @db.Decimal(10, 3)
+  unitPrice    Decimal @db.Decimal(10, 2)
+  deliveredQty Decimal @default(0) @db.Decimal(10, 3) // Track delivered quantity
+
+  // Amounts
+  subtotal  Decimal @db.Decimal(10, 2) // quantity * unitPrice
+  taxAmount Decimal @db.Decimal(10, 2)
+  total     Decimal @db.Decimal(10, 2) // subtotal + taxAmount
+
+  // Metadata
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  salesOrder            SalesOrder                 @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
+  product               Product?                   @relation(fields: [productId], references: [id], onDelete: SetNull)
+  variantCombination    ProductVariantCombination? @relation(fields: [variantCombinationId], references: [id], onDelete: SetNull)
+  taxes                 SalesOrderItemTax[]
+  inventoryTransactions InventoryTransaction[] // Track inventory movements for this sales order item
+
+  @@index([salesOrderId])
+  @@index([productId])
+  @@index([variantCombinationId])
+  @@map("sales_order_items")
+}
+
+// Sales Order Item Tax Model - Junction table for multiple taxes per SO item
+model SalesOrderItemTax {
+  id       String @id @default(cuid())
+  soItemId String
+  taxId    String
+
+  // Tax details
+  taxName   String
+  taxRate   Decimal @db.Decimal(5, 2)
+  taxType   TaxType
+  taxAmount Decimal @db.Decimal(10, 2)
+
+  // Metadata
+  createdAt DateTime @default(now())
+
+  // Relations
+  soItem SalesOrderItem @relation(fields: [soItemId], references: [id], onDelete: Cascade)
+  tax    Tax            @relation(fields: [taxId], references: [id], onDelete: Cascade)
+
+  @@index([soItemId])
+  @@index([taxId])
+  @@map("sales_order_item_taxes")
+}
+
+// Bill Status Enum
+enum BillStatus {
+  DRAFT // Bill created but not finalized
+  RECEIVED // Bill received from supplier
+  PARTIALLY_PAID // Partial payment made
+  PAID // Fully paid
+  OVERDUE // Past due date and unpaid
+  VOID // Bill cancelled/voided
+  DISPUTED // Disputed with supplier
+}
+
+// Bill Payment Status Enum
+enum BillPaymentStatus {
+  UNPAID // No payment made
+  PARTIALLY_PAID // Partial payment made
+  PAID // Fully paid
+  OVERDUE // Past due date
+}
+
+// Purchase Order Status Enum
+enum PurchaseOrderStatus {
+  DRAFT // PO created but not submitted
+  SUBMITTED // PO submitted to supplier
+  CONFIRMED // Supplier confirmed the order
+  PARTIALLY_RECEIVED // Some items received
+  RECEIVED // All items received
+  CANCELLED // PO cancelled
+  CLOSED // PO closed (completed)
+}
+
+// Sales Order Status Enum
+enum SalesOrderStatus {
+  DRAFT // SO created but not finalized
+  CONFIRMED // SO confirmed by customer
+  PROCESSING // Order being processed
+  PARTIALLY_DELIVERED // Some items delivered
+  DELIVERED // All items delivered
+  INVOICED // Invoice created from SO
+  CANCELLED // SO cancelled
+  CLOSED // SO closed (completed)
+}
+
+// =======================
+// APPOINTMENT SYSTEM MODELS
+// =======================
+
+// Resource Type Enum - Types of resources that can be scheduled
+enum ResourceType {
+  STAFF // Employees (doctors, stylists, technicians, etc.)
+  ROOM // Physical rooms (treatment rooms, meeting rooms, etc.)
+  EQUIPMENT // Equipment that needs to be scheduled (machines, tools, etc.)
+  VEHICLE // Vehicles (delivery trucks, service vehicles, etc.)
+  OTHER // Other schedulable resources
+}
+
+// Appointment Status Enum - Lifecycle of an appointment
+enum AppointmentStatus {
+  BOOKING // Initial booking in progress (cart/draft state)
+  SCHEDULED // Appointment scheduled and confirmed in system
+  CONFIRMED // Customer confirmed appointment (via email/SMS)
+  REMINDED // Reminder sent to customer
+  CHECKED_IN // Customer arrived and checked in at location
+  IN_PROGRESS // Service/appointment in progress
+  CHECKOUT // Service completed, processing checkout
+  COMPLETED // Appointment fully completed and checked out
+  NO_SHOW // Customer didn't show up
+  CANCELLED // Appointment cancelled
+  RESCHEDULED // Appointment moved to different time
+}
+
+// Appointment Payment Status Enum - Payment tracking for appointments
+enum AppointmentPaymentStatus {
+  UNPAID // No payment made
+  DEPOSIT_PAID // Partial payment/deposit made
+  PAID // Fully paid
+  PARTIALLY_REFUNDED // Partial refund issued
+  REFUNDED // Full payment refunded
+}
+
+// Appointment Service Model - Services that can be booked (e.g., haircut, massage, consultation)
+model AppointmentService {
+  id          String  @id @default(cuid())
+  storeId     String
+  name        String // e.g., "Men's Haircut", "60-min Massage", "Dental Checkup"
+  description String?
+  category    String? // e.g., "Haircut", "Spa", "Medical", "Consultation"
+
+  // Scheduling
+  duration           Int // Duration in minutes
+  bufferTime         Int     @default(0) // Buffer time after appointment (cleanup/prep)
+  allowBooking       Boolean @default(true) // Can customers book this service?
+  advanceBookingDays Int? // How many days in advance can be booked (null = no limit)
+
+  // Pricing
+  price    Decimal  @db.Decimal(10, 2)
+  currency String   @default("IDR")
+  deposit  Decimal? @db.Decimal(10, 2) // Required deposit amount
+
+  // Capacity
+  maxCapacity Int @default(1) // How many customers can book same time slot
+
+  // Metadata
+  displayOrder Int      @default(0) // Order for display in booking interface
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  store            Store                        @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  serviceResources AppointmentServiceResource[] // Which resources can provide this service
+  appointments     Appointment[]
+  serviceItems     AppointmentServiceItem[] // Service items in appointments
+
+  @@index([storeId])
+  @@index([isActive])
+  @@index([category])
+  @@map("appointment_services")
+}
+
+// Appointment Resource Model - Staff, rooms, equipment, vehicles that can be scheduled
+model AppointmentResource {
+  id          String       @id @default(cuid())
+  storeId     String
+  type        ResourceType
+  name        String // e.g., "Dr. John Smith", "Treatment Room 1", "Massage Chair A"
+  description String?
+
+  // For STAFF type
+  employeeId String? // Link to Employee if resource is staff
+
+  // Availability
+  isActive         Boolean @default(true)
+  defaultStartTime String? // e.g., "09:00" - default work start time
+  defaultEndTime   String? // e.g., "17:00" - default work end time
+
+  // Metadata
+  displayOrder Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  store            Store                        @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  employee         Employee?                    @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  serviceResources AppointmentServiceResource[] // Which services this resource can provide
+  serviceItems     AppointmentServiceItem[] // Service items assigned to this resource
+  timeOff          AppointmentResourceTimeOff[] // Blocked time periods
+
+  @@index([storeId])
+  @@index([type])
+  @@index([isActive])
+  @@index([employeeId])
+  @@map("appointment_resources")
+}
+
+// Appointment Service Resource - Many-to-many junction: which resources can provide which services
+model AppointmentServiceResource {
+  id         String @id @default(cuid())
+  serviceId  String
+  resourceId String
+
+  // Metadata
+  createdAt DateTime @default(now())
+
+  // Relations
+  service  AppointmentService  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  resource AppointmentResource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@unique([serviceId, resourceId])
+  @@index([serviceId])
+  @@index([resourceId])
+  @@map("appointment_service_resources")
+}
+
+// Appointment Resource Time Off - Block unavailable time periods for resources
+model AppointmentResourceTimeOff {
+  id          String   @id @default(cuid())
+  resourceId  String
+  startTime   DateTime // Start of unavailable period
+  endTime     DateTime // End of unavailable period
+  reason      String? // e.g., "Vacation", "Sick Leave", "Maintenance"
+  isRecurring Boolean  @default(false) // For recurring unavailability
+
+  // Metadata
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  resource AppointmentResource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@index([resourceId])
+  @@index([startTime])
+  @@index([endTime])
+  @@map("appointment_resource_time_off")
+}
+
+// Appointment Model - Main appointment/booking record
+model Appointment {
+  id         String  @id @default(cuid())
+  storeId    String
+  serviceId  String // Primary service (for backward compatibility)
+  customerId String
+  employeeId String? // Employee who created/manages the appointment
+
+  // Appointment Details
+  appointmentNumber String // e.g., "APT-2024-0001"
+  startTime         DateTime
+  endTime           DateTime
+  actualStartTime   DateTime? // When service actually started
+  actualEndTime     DateTime? // When service actually ended
+
+  // Status
+  status        AppointmentStatus        @default(SCHEDULED)
+  paymentStatus AppointmentPaymentStatus @default(UNPAID)
+
+  // Customer Info (captured at booking time, can differ from customer record)
+  customerName  String
+  customerPhone String
+  customerEmail String?
+
+  // Financial
+  price       Decimal  @db.Decimal(10, 2)
+  depositPaid Decimal? @db.Decimal(10, 2)
+  totalPaid   Decimal  @default(0) @db.Decimal(10, 2)
+
+  // Metadata
+  notes         String? // Special requests, instructions
+  cancelReason  String? // Reason for cancellation
+  noShowReason  String? // Why customer didn't show up
+  internalNotes String? // Staff notes (not visible to customer)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  store        Store                    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  service      AppointmentService       @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  customer     Customer                 @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  employee     Employee?                @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  history      AppointmentHistory[]
+  serviceItems AppointmentServiceItem[] // Multiple services per appointment
+
+  @@unique([appointmentNumber, storeId])
+  @@index([storeId])
+  @@index([serviceId])
+  @@index([customerId])
+  @@index([employeeId])
+  @@index([startTime])
+  @@index([endTime])
+  @@index([status])
+  @@index([paymentStatus])
+  @@map("appointments")
+}
+
+// Appointment Service Item Model - Junction table for multiple services per appointment
+model AppointmentServiceItem {
+  id            String @id @default(cuid())
+  appointmentId String @map("appointment_id")
+  serviceId     String @map("service_id")
+  resourceId    String @map("resource_id") // Resource assigned to this service item
+
+  // Item Details
+  quantity   Int     @default(1) // Quantity of this service
+  unitPrice  Decimal @map("unit_price") @db.Decimal(10, 2) // Price per unit at time of booking
+  totalPrice Decimal @map("total_price") @db.Decimal(10, 2) // quantity * unitPrice
+  duration   Int // Duration in minutes for this service
+
+  // Metadata
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  appointment Appointment         @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  service     AppointmentService  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  resource    AppointmentResource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@index([appointmentId])
+  @@index([serviceId])
+  @@index([resourceId])
+  @@map("appointment_service_items")
+}
+
+// Appointment History Model - Audit trail for appointment changes
+model AppointmentHistory {
+  id            String   @id @default(cuid())
+  appointmentId String
+  action        String // e.g., "CREATED", "RESCHEDULED", "CANCELLED", "STATUS_CHANGED"
+  oldValue      String? // Previous value (JSON)
+  newValue      String? // New value (JSON)
+  reason        String? // Reason for change
+  changedBy     String? // Employee who made the change
+  changedAt     DateTime @default(now())
+
+  // Relations
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+
+  @@index([appointmentId])
+  @@index([changedAt])
+  @@map("appointment_history")
+}
+
+// Appointment Settings Model - Store-level appointment configuration
+model AppointmentSettings {
+  id      String @id @default(cuid())
+  storeId String @unique
+
+  // Booking Rules
+  allowOnlineBooking     Boolean @default(true)
+  advanceBookingDays     Int     @default(30) // How far in advance can customers book
+  minAdvanceBookingHours Int     @default(2) // Minimum hours before appointment
+  maxDailyAppointments   Int? // Limit total daily appointments
+
+  // Scheduling
+  slotInterval       Int     @default(30) // Time slot interval in minutes
+  startTime          String  @default("09:00") // Store opening time
+  endTime            String  @default("17:00") // Store closing time
+  workingDays        String  @default("1,2,3,4,5") // 0=Sun, 1=Mon, etc. Comma-separated
+  allowDoubleBooking Boolean @default(false) // Allow same resource multiple appointments
+  autoConfirm        Boolean @default(false) // Auto-confirm bookings without staff approval
+
+  // Reminders
+  sendReminderEmail   Boolean @default(true)
+  sendReminderSMS     Boolean @default(false)
+  reminderHoursBefore Int     @default(24)
+
+  // Cancellation Policy
+  allowCancellation       Boolean @default(true)
+  cancellationHoursBefore Int     @default(24)
+  chargeNoShowFee         Boolean @default(false)
+  noShowFeePercentage     Decimal @default(0) @db.Decimal(5, 2)
+
+  // Metadata
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId])
+  @@map("appointment_settings")
+}
+
+// ============================================
+// PROJECT MANAGEMENT MODULE
+// ============================================
+
+// Project Model - Main project entity for managing work projects
+model Project {
+  id          String  @id @default(cuid())
+  name        String
+  code        String  @unique // Project code (e.g., "PROJ-2024-001")
+  description String? @db.Text
+
+  // Project Details
+  clientId  String? // Optional client reference
+  managerId String? // Employee managing the project
+
+  // Status and Priority
+  status   ProjectStatus   @default(PLANNING)
+  priority ProjectPriority @default(MEDIUM)
+
+  // Timeline
+  startDate       DateTime?
+  endDate         DateTime?
+  actualStartDate DateTime?
+  actualEndDate   DateTime?
+
+  // Financial
+  budget     Decimal? @db.Decimal(15, 2)
+  actualCost Decimal  @default(0) @db.Decimal(15, 2)
+  currency   String   @default("IDR")
+
+  // Progress
+  progress Int @default(0) // Percentage (0-100)
+
+  // Settings
+  isActive   Boolean @default(true)
+  isArchived Boolean @default(false)
+
+  // Metadata
+  tags         String[] // Project tags for categorization
+  color        String? // Hex color for UI display
+  attachments  Json? // File attachments metadata
+  customFields Json? // Custom field values
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  client     Customer?        @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  manager    Employee?        @relation("ProjectManager", fields: [managerId], references: [id], onDelete: SetNull)
+  tasks      Task[]
+  timesheets Timesheet[]
+  members    ProjectMember[]
+  comments   ProjectComment[]
+  history    ProjectHistory[]
+
+  @@index([clientId])
+  @@index([managerId])
+  @@index([status])
+  @@index([priority])
+  @@index([startDate])
+  @@index([endDate])
+  @@map("projects")
+}
+
+// ProjectMember Model - Team members assigned to a project
+model ProjectMember {
+  id         String            @id @default(cuid())
+  projectId  String
+  employeeId String
+  role       ProjectMemberRole @default(MEMBER)
+
+  // Billing
+  hourlyRate Decimal? @db.Decimal(10, 2)
+
+  // Metadata
+  joinedAt DateTime  @default(now())
+  leftAt   DateTime?
+  isActive Boolean   @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  project  Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, employeeId])
+  @@index([projectId])
+  @@index([employeeId])
+  @@map("project_members")
+}
+
+// ProjectHistory Model - Audit trail for project changes
+model ProjectHistory {
+  id         String  @id @default(cuid())
+  projectId  String
+  employeeId String? // Employee who made the change
+
+  action   String // e.g., "CREATED", "UPDATED", "STATUS_CHANGED", "ARCHIVED"
+  field    String? // Field that was changed (e.g., "status", "priority", "budget")
+  oldValue String? @db.Text
+  newValue String? @db.Text
+  reason   String? @db.Text // Optional reason for change
+
+  createdAt DateTime @default(now())
+
+  // Relations
+  project  Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  employee Employee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+
+  @@index([projectId])
+  @@index([employeeId])
+  @@index([createdAt])
+  @@map("project_history")
+}
+
+// Task Model - Individual tasks within a project
+model Task {
+  id           String  @id @default(cuid())
+  projectId    String
+  parentTaskId String? // For subtasks
+
+  // Task Details
+  title       String
+  description String? @db.Text
+  taskNumber  String // Task number (e.g., "TASK-001")
+
+  // Assignment
+  assigneeId String? // Employee assigned to task
+  reporterId String? // Employee who created/reported the task
+
+  // Status and Priority
+  status   TaskStatus   @default(TODO)
+  priority TaskPriority @default(MEDIUM)
+
+  // Timeline
+  startDate   DateTime?
+  dueDate     DateTime?
+  completedAt DateTime?
+
+  // Estimation and Tracking
+  estimatedHours Decimal? @db.Decimal(8, 2)
+  actualHours    Decimal  @default(0) @db.Decimal(8, 2) // Calculated from timesheets
+
+  // Progress
+  progress Int @default(0) // Percentage (0-100)
+
+  // Ordering
+  sortOrder Int @default(0)
+
+  // Metadata
+  tags         String[]
+  labels       String[] // Custom labels
+  attachments  Json? // File attachments metadata
+  customFields Json? // Custom field values
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  project    Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  parentTask Task?         @relation("SubTasks", fields: [parentTaskId], references: [id], onDelete: SetNull)
+  subTasks   Task[]        @relation("SubTasks")
+  assignee   Employee?     @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  reporter   Employee?     @relation("TaskReporter", fields: [reporterId], references: [id], onDelete: SetNull)
+  timesheets Timesheet[]
+  comments   TaskComment[]
+  history    TaskHistory[]
+
+  @@index([projectId])
+  @@index([parentTaskId])
+  @@index([assigneeId])
+  @@index([reporterId])
+  @@index([status])
+  @@index([priority])
+  @@index([dueDate])
+  @@map("tasks")
+}
+
+// Timesheet Model - Time tracking entries for projects and tasks
+model Timesheet {
+  id         String  @id @default(cuid())
+  projectId  String
+  taskId     String? // Optional task reference
+  employeeId String
+
+  // Time Details
+  date      DateTime  @db.Date
+  startTime DateTime? // Optional start time for precise tracking
+  endTime   DateTime? // Optional end time for precise tracking
+  hours     Decimal   @db.Decimal(8, 2) // Hours worked
+
+  // Details
+  description String? @db.Text
+  notes       String? @db.Text
+
+  // Status
+  status TimesheetStatus @default(DRAFT)
+
+  // Billing
+  billable    Boolean  @default(true)
+  hourlyRate  Decimal? @db.Decimal(10, 2)
+  totalAmount Decimal? @db.Decimal(12, 2) // hours * hourlyRate
+
+  // Approval
+  approvedBy      String? // Employee ID who approved
+  approvedAt      DateTime?
+  rejectedBy      String? // Employee ID who rejected
+  rejectedAt      DateTime?
+  rejectionReason String?
+
+  // Metadata
+  attachments Json? // Time tracking evidence (screenshots, etc.)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  project  Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  task     Task?     @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  employee Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  approver Employee? @relation("TimesheetApprover", fields: [approvedBy], references: [id], onDelete: SetNull)
+  rejecter Employee? @relation("TimesheetRejecter", fields: [rejectedBy], references: [id], onDelete: SetNull)
+
+  @@index([projectId])
+  @@index([taskId])
+  @@index([employeeId])
+  @@index([date])
+  @@index([status])
+  @@index([approvedBy])
+  @@map("timesheets")
+}
+
+// ProjectComment Model - Comments on projects
+model ProjectComment {
+  id         String @id @default(cuid())
+  projectId  String
+  employeeId String
+
+  comment     String @db.Text
+  attachments Json? // File attachments
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  project  Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([employeeId])
+  @@index([createdAt])
+  @@map("project_comments")
+}
+
+// TaskComment Model - Comments on tasks
+model TaskComment {
+  id         String @id @default(cuid())
+  taskId     String
+  employeeId String
+
+  comment     String @db.Text
+  attachments Json? // File attachments
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  task     Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
+  @@index([employeeId])
+  @@index([createdAt])
+  @@map("task_comments")
+}
+
+// TaskHistory Model - Audit trail for task changes
+model TaskHistory {
+  id         String  @id @default(cuid())
+  taskId     String
+  employeeId String? // Employee who made the change
+
+  action   String // e.g., "CREATED", "UPDATED", "STATUS_CHANGED", "ASSIGNED"
+  field    String? // Field that was changed
+  oldValue String? @db.Text
+  newValue String? @db.Text
+
+  createdAt DateTime @default(now())
+
+  // Relations
+  task     Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  employee Employee? @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+
+  @@index([taskId])
+  @@index([employeeId])
+  @@index([createdAt])
+  @@map("task_history")
+}
+
+// ============================================
+// PROJECT MODULE ENUMS
+// ============================================
+
+enum ProjectStatus {
+  PLANNING // Project in planning phase
+  ACTIVE // Project actively being worked on
+  ON_HOLD // Project temporarily paused
+  COMPLETED // Project successfully completed
+  CANCELLED // Project cancelled
+  ARCHIVED // Project archived
+}
+
+enum ProjectPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum ProjectMemberRole {
+  OWNER // Project owner (full control)
+  MANAGER // Project manager (can manage tasks and members)
+  MEMBER // Regular team member
+  VIEWER // Read-only access
+}
+
+enum TaskStatus {
+  TODO // Task not started
+  IN_PROGRESS // Task being worked on
+  IN_REVIEW // Task completed, awaiting review
+  BLOCKED // Task blocked by dependency
+  DONE // Task completed
+  CANCELLED // Task cancelled
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum TimesheetStatus {
+  DRAFT // Timesheet entry being drafted
+  SUBMITTED // Submitted for approval
+  APPROVED // Approved by manager
+  REJECTED // Rejected by manager
+  INVOICED // Already invoiced to client
+}
+
+// ====================================
+// POS ENHANCEMENTS
+// ====================================
+
+enum OrderType {
+  WALK_IN // Walk-in customer sale
+  TAKEAWAY // Takeaway/pickup order
+  DELIVERY // Delivery order
+  DINE_IN // Dine-in (table service)
+  RESERVATION // Service appointment/reservation
+  WHOLESALE // Wholesale/B2B order
+}
+
+
+enum CashDrawerActionType {
+  OPEN_SHIFT // Opening shift with float
+  CLOSE_SHIFT // Closing shift
+  CASH_IN // Cash added to drawer
+  CASH_OUT // Cash removed from drawer
+  PAYOUT // Expense payout
+  SALE // Sale transaction
+  REFUND // Refund transaction
+}
+
+enum GiftCardStatus {
+  ACTIVE // Active and can be used
+  INACTIVE // Not yet activated
+  EXPIRED // Expired
+  DEPLETED // Balance fully used
+  CANCELLED // Cancelled/void
+}
+
+enum CouponType {
+  PERCENTAGE // Percentage discount
+  FIXED_AMOUNT // Fixed amount discount
+  FREE_SHIPPING // Free shipping
+  FREE_PRODUCT // Free product
+  BUY_X_GET_Y // Buy X get Y
+}
+
+enum LoyaltyTransactionType {
+  EARN // Points earned
+  REDEEM // Points redeemed
+  EXPIRE // Points expired
+  ADJUST // Manual adjustment
+  BONUS // Bonus points
+}
+
+enum ReceiptType {
+  SALE // Sale receipt
+  REFUND // Refund receipt
+  QUOTE // Quote/estimate
+  INVOICE // Invoice
+  PACKING_SLIP // Packing slip
+}
+
+enum DeliveryStatus {
+  PENDING // Pending assignment
+  ASSIGNED // Assigned to driver
+  PICKED_UP // Picked up by driver
+  IN_TRANSIT // In transit
+  DELIVERED // Delivered
+  FAILED // Delivery failed
+  CANCELLED // Delivery cancelled
+}
+
+enum KitchenTicketStatus {
+  NEW // New ticket
+  PREPARING // Being prepared
+  READY // Ready for pickup/serve
+  SERVED // Served to customer
+  CANCELLED // Cancelled
+}
+
+enum SyncStatus {
+  PENDING // Pending sync
+  SYNCED // Successfully synced
+  FAILED // Sync failed
+  CONFLICT // Sync conflict
+}
+
+// Cash Drawer Session - Track cash drawer open/close and float
+model CashDrawerSession {
+  id            String  @id @default(cuid())
+  storeId       String
+  posDeviceId   String?
+  employeeId    String
+  sessionNumber String  @unique // Auto-generated: CDS-2024-001
+
+  // Float amounts
+  openingFloat  Decimal  @db.Decimal(10, 2)
+  closingFloat  Decimal? @db.Decimal(10, 2)
+  expectedFloat Decimal? @db.Decimal(10, 2)
+
+  // Cash summary
+  totalCashSales Decimal @default(0) @db.Decimal(10, 2)
+  totalCashIn    Decimal @default(0) @db.Decimal(10, 2)
+  totalCashOut   Decimal @default(0) @db.Decimal(10, 2)
+  totalRefunds   Decimal @default(0) @db.Decimal(10, 2)
+
+  // Card/other payments summary
+  totalCardSales  Decimal @default(0) @db.Decimal(10, 2)
+  totalOtherSales Decimal @default(0) @db.Decimal(10, 2)
+
+  // Variance
+  cashVariance Decimal? @db.Decimal(10, 2) // Difference between expected and actual
+
+  // Status
+  isOpen Boolean @default(true)
+
+  // Timestamps
+  openedAt DateTime  @default(now())
+  closedAt DateTime?
+
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  store     Store              @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  posDevice PosDevice?         @relation(fields: [posDeviceId], references: [id], onDelete: SetNull)
+  employee  Employee           @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  actions   CashDrawerAction[]
+
+  @@index([storeId])
+  @@index([posDeviceId])
+  @@index([employeeId])
+  @@index([openedAt])
+  @@index([isOpen])
+  @@map("cash_drawer_sessions")
+}
+
+// Cash Drawer Actions - Track all cash movements
+model CashDrawerAction {
+  id                  String               @id @default(cuid())
+  cashDrawerSessionId String
+  actionType          CashDrawerActionType
+  amount              Decimal              @db.Decimal(10, 2)
+
+  // Reference
+  orderId   String?
+  paymentId String?
+
+  reason      String?
+  notes       String?
+  performedBy String // Employee ID
+  createdAt   DateTime @default(now())
+
+  // Relations
+  session CashDrawerSession @relation(fields: [cashDrawerSessionId], references: [id], onDelete: Cascade)
+
+  @@index([cashDrawerSessionId])
+  @@index([actionType])
+  @@index([orderId])
+  @@index([createdAt])
+  @@map("cash_drawer_actions")
+}
+
+// Receipt Templates - Customizable receipt templates
+model ReceiptTemplate {
+  id          String      @id @default(cuid())
+  storeId     String
+  name        String
+  receiptType ReceiptType
+
+  // Template content
+  headerText String? @db.Text
+  footerText String? @db.Text
+  logoUrl    String?
+
+  // Formatting
+  paperWidth Int    @default(80) // mm
+  fontSize   Int    @default(12)
+  fontFamily String @default("monospace")
+
+  // Fields to show
+  showBarcode    Boolean @default(true)
+  showQrCode     Boolean @default(false)
+  showLogo       Boolean @default(true)
+  showTaxDetails Boolean @default(true)
+  showEmployee   Boolean @default(true)
+  showCustomer   Boolean @default(true)
+
+  isDefault Boolean  @default(false)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId])
+  @@index([receiptType])
+  @@index([isDefault])
+  @@map("receipt_templates")
+}
+
+// Gift Cards
+model GiftCard {
+  id         String  @id @default(cuid())
+  cardNumber String  @unique // Auto-generated or custom
+  pin        String? // Optional PIN for security
+
+  // Balance
+  initialBalance Decimal @db.Decimal(10, 2)
+  currentBalance Decimal @db.Decimal(10, 2)
+
+  // Customer
+  customerId     String?
+  recipientName  String?
+  recipientEmail String?
+  senderName     String?
+  message        String?
+
+  // Status
+  status GiftCardStatus @default(INACTIVE)
+
+  // Dates
+  issuedDate    DateTime  @default(now())
+  activatedDate DateTime?
+  expiryDate    DateTime?
+
+  // Purchase info
+  purchasedOrderId String?
+
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  customer     Customer?             @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  transactions GiftCardTransaction[]
+
+  @@index([cardNumber])
+  @@index([customerId])
+  @@index([status])
+  @@map("gift_cards")
+}
+
+// Gift Card Transactions
+model GiftCardTransaction {
+  id         String  @id @default(cuid())
+  giftCardId String
+  orderId    String?
+
+  // Transaction details
+  type   String // 'ISSUE', 'REDEEM', 'REFUND', 'ADJUST'
+  amount Decimal @db.Decimal(10, 2)
+
+  balanceBefore Decimal @db.Decimal(10, 2)
+  balanceAfter  Decimal @db.Decimal(10, 2)
+
+  notes     String?
+  createdBy String? // Employee ID
+  createdAt DateTime @default(now())
+
+  // Relations
+  giftCard GiftCard @relation(fields: [giftCardId], references: [id], onDelete: Cascade)
+
+  @@index([giftCardId])
+  @@index([orderId])
+  @@index([createdAt])
+  @@map("gift_card_transactions")
+}
+
+// Coupons
+model Coupon {
+  id          String  @id @default(cuid())
+  code        String  @unique
+  name        String
+  description String?
+
+  // Discount
+  couponType    CouponType
+  discountValue Decimal    @db.Decimal(10, 2)
+
+  // Conditions
+  minPurchaseAmount Decimal? @db.Decimal(10, 2)
+  maxDiscountAmount Decimal? @db.Decimal(10, 2)
+
+  // Product restrictions
+  applicableProductIds  String[] // Empty = all products
+  applicableCategoryIds String[] // Empty = all categories
+
+  // Usage limits
+  maxUses            Int? // Total uses allowed
+  maxUsesPerCustomer Int? // Uses per customer
+  usageCount         Int  @default(0)
+
+  // Dates
+  startDate DateTime
+  endDate   DateTime
+
+  // Status
+  isActive Boolean @default(true)
+
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  usages CouponUsage[]
+
+  @@index([code])
+  @@index([couponType])
+  @@index([isActive])
+  @@index([startDate, endDate])
+  @@map("coupons")
+}
+
+// Coupon Usage Tracking
+model CouponUsage {
+  id         String  @id @default(cuid())
+  couponId   String
+  orderId    String
+  customerId String?
+
+  discountAmount Decimal  @db.Decimal(10, 2)
+  usedAt         DateTime @default(now())
+
+  // Relations
+  coupon   Coupon    @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  @@index([couponId])
+  @@index([orderId])
+  @@index([customerId])
+  @@map("coupon_usages")
+}
+
+// Loyalty Tiers
+model LoyaltyTier {
+  id          String  @id @default(cuid())
+  name        String
+  description String?
+
+  // Requirements
+  minPoints Int      @default(0)
+  minSpent  Decimal? @db.Decimal(10, 2)
+  minVisits Int?
+
+  // Benefits
+  pointsMultiplier Decimal @default(1.0) @db.Decimal(5, 2) // e.g., 1.5 = 50% bonus
+  discountPercent  Decimal @default(0) @db.Decimal(5, 2)
+
+  // Badge/icon
+  color String  @default("#000000")
+  icon  String?
+
+  sortOrder Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  customers Customer[] // Customers in this tier
+
+  @@index([minPoints])
+  @@index([isActive])
+  @@map("loyalty_tiers")
+}
+
+// Loyalty Transactions
+model LoyaltyTransaction {
+  id         String  @id @default(cuid())
+  customerId String
+  orderId    String?
+
+  type   LoyaltyTransactionType
+  points Int // Positive for earn, negative for redeem
+
+  pointsBefore Int
+  pointsAfter  Int
+
+  description String?
+  expiresAt   DateTime? // For expiring points
+
+  createdBy String? // Employee ID
+  createdAt DateTime @default(now())
+
+  // Relations
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+  @@index([orderId])
+  @@index([type])
+  @@index([createdAt])
+  @@map("loyalty_transactions")
+}
+
+// Kitchen Tickets - For F&B operations
+model KitchenTicket {
+  id           String @id @default(cuid())
+  ticketNumber String @unique
+  orderId      String
+  orderItemId  String
+
+  storeId String
+  station String? // Kitchen station (Grill, Fryer, etc.)
+
+  // Item details
+  productName String
+  quantity    Int
+  modifiers   String? // JSON string of modifiers
+
+  status   KitchenTicketStatus @default(NEW)
+  priority Int                 @default(0)
+
+  // Times
+  sentToKitchenAt DateTime  @default(now())
+  startedAt       DateTime?
+  readyAt         DateTime?
+  servedAt        DateTime?
+
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([orderItemId])
+  @@index([storeId])
+  @@index([station])
+  @@index([status])
+  @@index([sentToKitchenAt])
+  @@map("kitchen_tickets")
+}
+
+// Delivery Orders
+model DeliveryOrder {
+  id      String @id @default(cuid())
+  orderId String @unique
+
+  // Delivery details
+  deliveryAddress String
+  deliveryCity    String?
+  deliveryState   String?
+  deliveryZipCode String?
+  deliveryCountry String?
+
+  recipientName  String
+  recipientPhone String
+
+  // Fees
+  deliveryFee Decimal @db.Decimal(10, 2)
+
+  // Driver
+  driverName    String?
+  driverPhone   String?
+  vehicleNumber String?
+
+  // Tracking
+  trackingNumber String?
+
+  // Status
+  status DeliveryStatus @default(PENDING)
+
+  // Times
+  estimatedTime DateTime?
+  assignedAt    DateTime?
+  pickedUpAt    DateTime?
+  deliveredAt   DateTime?
+
+  // Location tracking
+  currentLat Decimal? @db.Decimal(10, 7)
+  currentLng Decimal? @db.Decimal(10, 7)
+
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  orders    Order[]
+
+  @@index([orderId])
+  @@index([status])
+  @@index([trackingNumber])
+  @@map("delivery_orders")
+}
+
+// POS Sync Queue - For offline support
+model PosSyncQueue {
+  id          String  @id @default(cuid())
+  storeId     String
+  posDeviceId String?
+
+  // Sync details
+  entityType String // 'ORDER', 'PAYMENT', 'INVENTORY', etc.
+  entityId   String? // ID of the entity (may be temp ID)
+  action     String // 'CREATE', 'UPDATE', 'DELETE'
+
+  // Data
+  payload String @db.Text // JSON payload
+
+  // Conflict resolution
+  clientTimestamp DateTime
+  localId         String? // Client-side temporary ID
+  idempotencyKey  String   @unique
+
+  // Status
+  status SyncStatus @default(PENDING)
+
+  attempts    Int @default(0)
+  maxAttempts Int @default(3)
+
+  errorMessage String?
+
+  syncedAt  DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  // Relations
+  posDevice PosDevice? @relation(fields: [posDeviceId], references: [id], onDelete: SetNull)
+
+  @@index([storeId])
+  @@index([posDeviceId])
+  @@index([entityType])
+  @@index([status])
+  @@index([idempotencyKey])
+  @@index([createdAt])
+  @@map("pos_sync_queue")
+}
+
+// Payment Gateway Configuration
+model PaymentGatewayConfig {
+  id      String @id @default(cuid())
+  storeId String
+
+  // Gateway details
+  gatewayName String // 'STRIPE', 'PAYPAL', 'XENDIT', 'MIDTRANS', etc.
+  gatewayType String // 'CARD', 'EWALLET', 'QRIS', 'BANK_TRANSFER'
+
+  // Credentials (encrypted)
+  publicKey  String?
+  secretKey  String? @db.Text
+  merchantId String?
+
+  // Settings
+  isTestMode Boolean @default(true)
+  isActive   Boolean @default(true)
+
+  // Features
+  supportsSplit   Boolean @default(false)
+  supportsRefund  Boolean @default(true)
+  supportsCapture Boolean @default(true) // For auth + capture
+
+  // Limits
+  minAmount Decimal? @db.Decimal(10, 2)
+  maxAmount Decimal? @db.Decimal(10, 2)
+
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, gatewayName, gatewayType])
+  @@index([storeId])
+  @@index([gatewayName])
+  @@index([isActive])
+  @@map("payment_gateway_configs")
+}
+
+// Batch/Lot Tracking - For inventory with expiry
+model InventoryBatch {
+  id                   String  @id @default(cuid())
+  productId            String
+  variantCombinationId String?
+  storeId              String
+
+  batchNumber String
+  lotNumber   String?
+
+  // Quantities
+  initialQuantity Int
+  currentQuantity Int
+
+  // Dates
+  manufacturedDate DateTime?
+  expiryDate       DateTime?
+  receivedDate     DateTime  @default(now())
+
+  // Cost
+  costPerUnit Decimal? @db.Decimal(10, 2)
+
+  // Supplier (optional - for future supplier management feature)
+  supplierName String? // Supplier name or identifier (text field, not a foreign key)
+
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  product            Product                    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantCombination ProductVariantCombination? @relation(fields: [variantCombinationId], references: [id])
+  store              Store                      @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@unique([batchNumber, productId, storeId])
+  @@index([productId])
+  @@index([variantCombinationId])
+  @@index([storeId])
+  @@index([expiryDate])
+  @@map("inventory_batches")
+}
+
+// Serial Number Tracking - For high-value items
+model SerialNumber {
+  id                   String  @id @default(cuid())
+  productId            String
+  variantCombinationId String?
+  storeId              String
+
+  serialNumber String @unique
+
+  // Status
+  status String @default("IN_STOCK") // IN_STOCK, SOLD, RETURNED, DEFECTIVE
+
+  // Sale info
+  soldOrderId String?
+  soldDate    DateTime?
+
+  // Cost
+  costPrice Decimal? @db.Decimal(10, 2)
+
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  product            Product                    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantCombination ProductVariantCombination? @relation(fields: [variantCombinationId], references: [id])
+  store              Store                      @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([serialNumber])
+  @@index([productId])
+  @@index([variantCombinationId])
+  @@index([storeId])
+  @@index([status])
+  @@map("serial_numbers")
+}
+
+// Audit Log - Track all important actions
+model AuditLog {
+  id String @id @default(cuid())
+
+  // Who
+  userId   String
+  userName String
+
+  // What
+  entityType String // 'ORDER', 'PRODUCT', 'PAYMENT', etc.
+  entityId   String
+  action     String // 'CREATE', 'UPDATE', 'DELETE', 'VOID', 'REFUND'
+
+  // Details
+  changes   String? @db.Text // JSON of changes
+  oldValues String? @db.Text // JSON of old values
+  newValues String? @db.Text // JSON of new values
+
+  // Context
+  ipAddress   String?
+  userAgent   String?
+  storeId     String?
+  posDeviceId String?
+
+  reason String? // For voids, refunds, adjustments
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([entityType, entityId])
+  @@index([action])
+  @@index([storeId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+// ====================================
+// EMPLOYEE SESSION MANAGEMENT (POS PIN LOGIN)
+// ====================================
+
+model EmployeeSession {
+  id          String   @id @default(cuid())
+  employeeId  String
+  posDeviceId String
+  token       String   @unique // Session token for authentication
+  
+  // Session details
+  startedAt      DateTime  @default(now())
+  endedAt        DateTime?
+  lastActivityAt DateTime  @default(now())
+  isActive       Boolean   @default(true)
+  
+  // Context
+  ipAddress String?
+  userAgent String?
+  
+  // Relations
+  employee  Employee  @relation("EmployeeSessions", fields: [employeeId], references: [id], onDelete: Cascade)
+  posDevice PosDevice @relation("DeviceSessions", fields: [posDeviceId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+  @@index([posDeviceId])
+  @@index([token])
+  @@index([isActive])
+  @@index([startedAt])
+  @@map("employee_sessions")
 }

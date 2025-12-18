@@ -6,7 +6,7 @@ import { getTenantClient } from "@/lib/tenant-context"
 // GET - Get single customer
 export async function GET(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -31,7 +31,7 @@ export async function GET(
     const tenantDb = await getTenantClient(session.user.id, tenantId)
 
     const customer = await tenantDb.customer.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
       include: {
         orders: {
           orderBy: {
@@ -62,7 +62,7 @@ export async function GET(
 // PUT - Update customer
 export async function PUT(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -104,7 +104,7 @@ export async function PUT(
 
     // Check if customer exists
     const existingCustomer = await tenantDb.customer.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
     })
 
     if (!existingCustomer) {
@@ -130,7 +130,7 @@ export async function PUT(
 
     // Update customer
     const customer = await tenantDb.customer.update({
-      where: { id: params.id },
+      where: { id: (await params).id },
       data: {
         firstName,
         lastName,
@@ -159,7 +159,7 @@ export async function PUT(
 // DELETE - Delete customer
 export async function DELETE(
   req: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const session = await getServerSession(authOptions)
@@ -185,7 +185,7 @@ export async function DELETE(
 
     // Check if customer exists
     const existingCustomer = await tenantDb.customer.findUnique({
-      where: { id: params.id },
+      where: { id: (await params).id },
       include: {
         orders: true,
       },
@@ -208,7 +208,7 @@ export async function DELETE(
 
     // Delete customer
     await tenantDb.customer.delete({
-      where: { id: params.id },
+      where: { id: (await params).id },
     })
 
     return NextResponse.json({ message: "Customer deleted successfully" })

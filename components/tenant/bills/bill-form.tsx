@@ -1,0 +1,701 @@
+"use client"
+
+import { useState, useEffect } from "react"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
+import { Badge } from "@/components/ui/badge"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
+import { Calendar } from "@/components/ui/calendar"
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover"
+import { toast } from "sonner"
+import {
+  IconPlus,
+  IconTrash,
+  IconCalendar,
+  IconSearch,
+  IconChevronDown,
+} from "@tabler/icons-react"
+import { format } from "date-fns"
+import { cn } from "@/lib/utils"
+import { useSelectedStore } from "@/hooks/use-selected-store"
+
+interface Supplier {
+  id: string
+  name: string
+  email?: string
+  phone?: string
+}
+
+interface Product {
+  id: string
+  name: string
+  sku?: string
+  salePrice: number
+}
+
+interface Tax {
+  id: string
+  name: string
+  rate: number
+  taxType: string
+}
+
+interface BillItem {
+  productId?: string
+  description: string
+  quantity: number
+  unitPrice: number
+  selectedTaxes: Tax[]
+}
+
+interface BillFormData {
+  supplierId: string
+  storeId: string
+  billNumber?: string
+  billDate: Date
+  dueDate?: Date
+  reference?: string
+  status: string
+  notes?: string
+  items: BillItem[]
+}
+
+interface BillFormProps {
+  bill?: any
+  onSubmit: (data: any) => Promise<void>
+  onCancel: () => void
+  tenantId: string
+}
+
+export function BillForm({ bill, onSubmit, onCancel, tenantId }: BillFormProps) {
+  const [loading, setLoading] = useState(false)
+  const [suppliers, setSuppliers] = useState<Supplier[]>([])
+  const [products, setProducts] = useState<Product[]>([])
+  const [availableTaxes, setAvailableTaxes] = useState<Tax[]>([])
+  const [searchProduct, setSearchProduct] = useState("")
+  const [taxDropdownOpen, setTaxDropdownOpen] = useState<{ [key: number]: boolean }>({})
+  const selectedStoreId = useSelectedStore()
+
+  const [formData, setFormData] = useState<BillFormData>(() => ({
+    supplierId: bill?.supplierId || "",
+    storeId: bill?.storeId || selectedStoreId || "",
+    billNumber: bill?.billNumber || "",
+    billDate: bill?.billDate ? new Date(bill.billDate) : new Date(),
+    dueDate: bill?.dueDate ? new Date(bill.dueDate) : undefined,
+    reference: bill?.reference || "",
+    status: bill?.status || "DRAFT",
+    notes: bill?.notes || "",
+    items: bill?.items?.map((item: any) => ({
+      productId: item.productId,
+      description: item.description,
+      quantity: item.quantity,
+      unitPrice: item.unitPrice,
+      selectedTaxes: item.taxes?.map((t: any) => ({
+        id: t.taxId,
+        name: t.taxName,
+        rate: t.taxRate,
+        taxType: t.taxType || 'EXCLUDE'
+      })) || []
+    })) || []
+  }))
+
+  // Update storeId when selected store changes
+  useEffect(() => {
+    if (selectedStoreId && !formData.storeId) {
+      setFormData(prev => ({ ...prev, storeId: selectedStoreId }))
+    }
+  }, [selectedStoreId])
+
+  // Fetch suppliers
+  useEffect(() => {
+    const fetchSuppliers = async () => {
+      try {
+        const response = await fetch(`/api/tenant/suppliers?tenantId=${tenantId}&limit=100&isActive=true`)
+        const data = await response.json()
+        if (response.ok) {
+          setSuppliers(data.suppliers || [])
+        }
+      } catch (error) {
+        console.error("Error fetching suppliers:", error)
+      }
+    }
+    fetchSuppliers()
+  }, [tenantId])
+
+  // Fetch products
+  useEffect(() => {
+    const fetchProducts = async () => {
+      try {
+        const response = await fetch(`/api/tenant/products?tenantId=${tenantId}&limit=1000`)
+        const data = await response.json()
+        if (response.ok) {
+          setProducts(data.products || [])
+        }
+      } catch (error) {
+        console.error("Error fetching products:", error)
+      }
+    }
+    fetchProducts()
+  }, [tenantId])
+
+  // Fetch taxes
+  useEffect(() => {
+    const fetchTaxes = async () => {
+      try {
+        const response = await fetch(`/api/tenant/taxes?tenantId=${tenantId}`)
+        const data = await response.json()
+        if (response.ok) {
+          setAvailableTaxes(data.taxes || [])
+        }
+      } catch (error) {
+        console.error("Error fetching taxes:", error)
+      }
+    }
+    fetchTaxes()
+  }, [tenantId])
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    
+    // Validation
+    if (!formData.supplierId) {
+      toast.error("Please select a supplier")
+      return
+    }
+
+    if (!formData.storeId) {
+      toast.error("Please select a store")
+      return
+    }
+    
+    if (formData.items.length === 0) {
+      toast.error("Please add at least one item")
+      return
+    }
+
+    // Calculate totals for each item
+    const itemsWithTotals = formData.items.map((item) => {
+      const quantity = parseFloat(item.quantity.toString()) || 0
+      const unitPrice = parseFloat(item.unitPrice.toString()) || 0
+      const subtotal = quantity * unitPrice
+      
+      // Calculate tax for this item
+      let taxAmount = 0
+      const taxDetails = item.selectedTaxes.map((tax) => {
+        const taxAmt = subtotal * (tax.rate / 100)
+        taxAmount += taxAmt
+        return {
+          taxId: tax.id,
+          taxName: tax.name,
+          taxRate: tax.rate,
+          taxType: tax.taxType,
+          taxAmount: taxAmt
+        }
+      })
+
+      return {
+        productId: item.productId || null,
+        description: item.description,
+        quantity,
+        unitPrice,
+        subtotal,
+        taxAmount,
+        total: subtotal + taxAmount,
+        taxes: taxDetails
+      }
+    })
+
+    // Calculate bill totals
+    const billSubtotal = itemsWithTotals.reduce((sum, item) => sum + item.subtotal, 0)
+    const billTaxAmount = itemsWithTotals.reduce((sum, item) => sum + item.taxAmount, 0)
+    const billTotal = billSubtotal + billTaxAmount
+
+    // Prepare submission data
+    const submissionData = {
+      supplierId: formData.supplierId,
+      storeId: formData.storeId,
+      billNumber: formData.billNumber || undefined,
+      billDate: formData.billDate,
+      dueDate: formData.dueDate || null,
+      reference: formData.reference || null,
+      subtotal: billSubtotal,
+      taxAmount: billTaxAmount,
+      total: billTotal,
+      status: formData.status,
+      notes: formData.notes || null,
+      items: itemsWithTotals
+    }
+
+    setLoading(true)
+    try {
+      await onSubmit(submissionData)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const addItem = () => {
+    setFormData(prev => ({
+      ...prev,
+      items: [...prev.items, {
+        productId: "",
+        description: "",
+        quantity: 1,
+        unitPrice: 0,
+        selectedTaxes: []
+      }]
+    }))
+  }
+
+  const removeItem = (index: number) => {
+    setFormData(prev => ({
+      ...prev,
+      items: prev.items.filter((_, i) => i !== index)
+    }))
+  }
+
+  const updateItem = (index: number, field: string, value: any) => {
+    setFormData(prev => ({
+      ...prev,
+      items: prev.items.map((item, i) =>
+        i === index ? { ...item, [field]: value } : item
+      )
+    }))
+  }
+
+  const addTaxToItem = (itemIndex: number, taxId: string) => {
+    const tax = availableTaxes.find(t => t.id === taxId)
+    if (!tax) return
+
+    setFormData(prev => ({
+      ...prev,
+      items: prev.items.map((item, i) => {
+        if (i !== itemIndex) return item
+        
+        // Check if tax already exists
+        if (item.selectedTaxes.some(t => t.id === taxId)) return item
+        
+        return {
+          ...item,
+          selectedTaxes: [...item.selectedTaxes, tax]
+        }
+      })
+    }))
+
+    // Close the dropdown
+    setTaxDropdownOpen(prev => ({ ...prev, [itemIndex]: false }))
+  }
+
+  const removeTaxFromItem = (itemIndex: number, taxId: string) => {
+    setFormData(prev => ({
+      ...prev,
+      items: prev.items.map((item, i) => {
+        if (i !== itemIndex) return item
+        
+        return {
+          ...item,
+          selectedTaxes: item.selectedTaxes.filter(t => t.id !== taxId)
+        }
+      })
+    }))
+  }
+
+  const calculateItemSubtotal = (item: BillItem) => {
+    return item.quantity * item.unitPrice
+  }
+
+  const calculateItemTax = (item: BillItem) => {
+    const subtotal = calculateItemSubtotal(item)
+    return item.selectedTaxes.reduce((total, tax) => {
+      return total + (subtotal * (tax.rate / 100))
+    }, 0)
+  }
+
+  const calculateItemTotal = (item: BillItem) => {
+    return calculateItemSubtotal(item) + calculateItemTax(item)
+  }
+
+  const calculateBillSubtotal = () => {
+    return formData.items.reduce((total, item) => total + calculateItemSubtotal(item), 0)
+  }
+
+  const calculateBillTax = () => {
+    return formData.items.reduce((total, item) => total + calculateItemTax(item), 0)
+  }
+
+  const calculateBillTotal = () => {
+    return calculateBillSubtotal() + calculateBillTax()
+  }
+
+  const filteredProducts = products.filter(p =>
+    p.name.toLowerCase().includes(searchProduct.toLowerCase()) ||
+    (p.sku && p.sku.toLowerCase().includes(searchProduct.toLowerCase()))
+  )
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-6">
+      {/* Supplier & Status */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="space-y-2">
+          <Label htmlFor="supplier">Supplier *</Label>
+          <Select
+            value={formData.supplierId}
+            onValueChange={(value) => setFormData(prev => ({ ...prev, supplierId: value }))}
+          >
+            <SelectTrigger>
+              <SelectValue placeholder="Select supplier" />
+            </SelectTrigger>
+            <SelectContent>
+              {suppliers.length === 0 ? (
+                <div className="p-2 text-sm text-muted-foreground">No suppliers available</div>
+              ) : (
+                suppliers.map((supplier) => (
+                  <SelectItem key={supplier.id} value={supplier.id}>
+                    {supplier.name}
+                    {supplier.email && ` (${supplier.email})`}
+                  </SelectItem>
+                ))
+              )}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="status">Status</Label>
+          <Select
+            value={formData.status}
+            onValueChange={(value) => setFormData(prev => ({ ...prev, status: value }))}
+          >
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="DRAFT">Draft</SelectItem>
+              <SelectItem value="RECEIVED">Received</SelectItem>
+              <SelectItem value="PARTIALLY_PAID">Partially Paid</SelectItem>
+              <SelectItem value="PAID">Paid</SelectItem>
+              <SelectItem value="OVERDUE">Overdue</SelectItem>
+              <SelectItem value="VOID">Void</SelectItem>
+              <SelectItem value="DISPUTED">Disputed</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
+      {/* Dates & Reference */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="space-y-2">
+          <Label>Bill Date *</Label>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button
+                variant="outline"
+                className={cn(
+                  "w-full justify-start text-left font-normal",
+                  !formData.billDate && "text-muted-foreground"
+                )}
+              >
+                <IconCalendar className="mr-2 h-4 w-4" />
+                {formData.billDate ? format(formData.billDate, "PPP") : "Pick a date"}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-auto p-0">
+              <Calendar
+                mode="single"
+                selected={formData.billDate}
+                onSelect={(date: Date | undefined) => date && setFormData(prev => ({ ...prev, billDate: date }))}
+                initialFocus
+              />
+            </PopoverContent>
+          </Popover>
+        </div>
+
+        <div className="space-y-2">
+          <Label>Due Date</Label>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button
+                variant="outline"
+                className={cn(
+                  "w-full justify-start text-left font-normal",
+                  !formData.dueDate && "text-muted-foreground"
+                )}
+              >
+                <IconCalendar className="mr-2 h-4 w-4" />
+                {formData.dueDate ? format(formData.dueDate, "PPP") : "Pick a date"}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-auto p-0">
+              <Calendar
+                mode="single"
+                selected={formData.dueDate}
+                onSelect={(date: Date | undefined) => setFormData(prev => ({ ...prev, dueDate: date }))}
+                initialFocus
+              />
+            </PopoverContent>
+          </Popover>
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="reference">Reference Number</Label>
+          <Input
+            id="reference"
+            value={formData.reference || ""}
+            onChange={(e) => setFormData(prev => ({ ...prev, reference: e.target.value }))}
+            placeholder="Supplier invoice #"
+          />
+        </div>
+      </div>
+
+      {/* Bill Items */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="font-semibold">Bill Items</h3>
+          <Button type="button" onClick={addItem} size="sm">
+            <IconPlus className="h-4 w-4 mr-2" />
+            Add Item
+          </Button>
+        </div>
+
+        <div className="rounded-md border overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-[250px]">Product</TableHead>
+                <TableHead className="w-[200px]">Description</TableHead>
+                <TableHead className="w-[100px]">Qty</TableHead>
+                <TableHead className="w-[120px]">Unit Price</TableHead>
+                <TableHead className="w-[200px]">Taxes</TableHead>
+                <TableHead className="w-[120px]">Subtotal</TableHead>
+                <TableHead className="w-[120px]">Tax</TableHead>
+                <TableHead className="w-[120px]">Total</TableHead>
+                <TableHead className="w-[50px]"></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {formData.items.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={9} className="text-center py-8 text-muted-foreground">
+                    No items added. Click "Add Item" to get started.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                formData.items.map((item, index) => (
+                  <TableRow key={index}>
+                    <TableCell>
+                      <Select
+                        value={item.productId || "none"}
+                        onValueChange={(value) => {
+                          if (value !== "none") {
+                            const product = products.find(p => p.id === value)
+                            updateItem(index, "productId", value)
+                            if (product) {
+                              updateItem(index, "description", product.name)
+                              updateItem(index, "unitPrice", product.salePrice || 0)
+                            }
+                          }
+                        }}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select product" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <div className="p-2">
+                            <div className="relative">
+                              <IconSearch className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
+                              <Input
+                                placeholder="Search products..."
+                                value={searchProduct}
+                                onChange={(e) => setSearchProduct(e.target.value)}
+                                className="pl-8"
+                              />
+                            </div>
+                          </div>
+                          <SelectItem value="none">Select product</SelectItem>
+                          {filteredProducts.map((product) => (
+                            <SelectItem key={product.id} value={product.id}>
+                              {product.name} {product.sku && `(${product.sku})`}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </TableCell>
+                    <TableCell>
+                      <Input
+                        value={item.description}
+                        onChange={(e) => updateItem(index, "description", e.target.value)}
+                        placeholder="Description"
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Input
+                        type="number"
+                        min="1"
+                        step="0.01"
+                        value={item.quantity}
+                        onChange={(e) => updateItem(index, "quantity", parseFloat(e.target.value) || 1)}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={item.unitPrice}
+                        onChange={(e) => updateItem(index, "unitPrice", parseFloat(e.target.value) || 0)}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <div className="space-y-2">
+                        {/* Selected taxes display */}
+                        {item.selectedTaxes.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mb-2">
+                            {item.selectedTaxes.map((tax) => (
+                              <Badge
+                                key={tax.id}
+                                variant={tax.taxType === 'INCLUDE' ? 'default' : 'secondary'}
+                                className="cursor-pointer hover:bg-destructive hover:text-destructive-foreground text-xs"
+                                onClick={() => removeTaxFromItem(index, tax.id)}
+                              >
+                                {tax.name} ({tax.rate}%)
+                                <IconTrash className="ml-1 h-3 w-3" />
+                              </Badge>
+                            ))}
+                          </div>
+                        )}
+                        
+                        {/* Tax selector */}
+                        <Popover 
+                          open={taxDropdownOpen[index]} 
+                          onOpenChange={(open) => setTaxDropdownOpen(prev => ({ ...prev, [index]: open }))}
+                        >
+                          <PopoverTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="w-full justify-between"
+                            >
+                              <span className="text-xs">
+                                {item.selectedTaxes.length === 0 ? 'Add tax' : 'Add more'}
+                              </span>
+                              <IconChevronDown className="h-3 w-3" />
+                            </Button>
+                          </PopoverTrigger>
+                          <PopoverContent className="w-56 p-2">
+                            <div className="space-y-1">
+                              {availableTaxes.map((tax) => (
+                                <Button
+                                  key={tax.id}
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="w-full justify-start text-xs"
+                                  onClick={() => addTaxToItem(index, tax.id)}
+                                  disabled={item.selectedTaxes.some(t => t.id === tax.id)}
+                                >
+                                  {tax.name} ({tax.rate}%)
+                                  {tax.taxType === 'INCLUDE' && (
+                                    <Badge variant="outline" className="ml-2 text-xs">Inc</Badge>
+                                  )}
+                                </Button>
+                              ))}
+                              {availableTaxes.length === 0 && (
+                                <p className="text-xs text-muted-foreground p-2">No taxes available</p>
+                              )}
+                            </div>
+                          </PopoverContent>
+                        </Popover>
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      ${calculateItemSubtotal(item).toFixed(2)}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      ${calculateItemTax(item).toFixed(2)}
+                    </TableCell>
+                    <TableCell className="text-right font-medium">
+                      ${calculateItemTotal(item).toFixed(2)}
+                    </TableCell>
+                    <TableCell>
+                      {formData.items.length > 1 && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => removeItem(index)}
+                        >
+                          <IconTrash className="h-4 w-4" />
+                        </Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </div>
+
+        {/* Bill Totals */}
+        <div className="flex justify-end">
+          <div className="w-80 space-y-2">
+            <div className="flex justify-between text-sm">
+              <span className="text-muted-foreground">Subtotal</span>
+              <span className="font-medium">${calculateBillSubtotal().toFixed(2)}</span>
+            </div>
+            <div className="flex justify-between text-sm">
+              <span className="text-muted-foreground">Tax</span>
+              <span className="font-medium">${calculateBillTax().toFixed(2)}</span>
+            </div>
+            <div className="border-t pt-2 flex justify-between">
+              <span className="font-bold">Total</span>
+              <span className="font-bold text-lg">${calculateBillTotal().toFixed(2)}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Notes */}
+      <div className="space-y-2">
+        <Label htmlFor="notes">Notes</Label>
+        <Textarea
+          id="notes"
+          value={formData.notes || ""}
+          onChange={(e) => setFormData(prev => ({ ...prev, notes: e.target.value }))}
+          placeholder="Additional notes about this bill..."
+          rows={3}
+        />
+      </div>
+
+      {/* Form Actions */}
+      <div className="flex justify-end gap-2 pt-4 border-t">
+        <Button type="button" variant="outline" onClick={onCancel} disabled={loading}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={loading}>
+          {loading ? "Saving..." : bill ? "Update Bill" : "Create Bill"}
+        </Button>
+      </div>
+    </form>
+  )
+}

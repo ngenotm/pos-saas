@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/app/api/auth/[...nextauth]/route"
 import { getTenantClient } from "@/lib/tenant-context"
+import crypto from "crypto"
 
 // GET - List all POS devices for a store
 export async function GET(req: Request) {
@@ -127,6 +128,10 @@ export async function POST(req: Request) {
       )
     }
 
+    // Generate unique API key for the device
+    const apiKey = `pos_${crypto.randomBytes(32).toString('hex')}`
+    const apiKeyHash = crypto.createHash('sha256').update(apiKey).digest('hex')
+
     // Create POS device
     const device = await tenantDb.posDevice.create({
       data: {
@@ -136,6 +141,8 @@ export async function POST(req: Request) {
         deviceType: deviceType || null,
         macAddress: macAddress || null,
         ipAddress: ipAddress || null,
+        apiKey,
+        apiKeyHash,
         allowedUserIds: allowedUserIds || [],
         allowPayment: allowPayment !== undefined ? allowPayment : true,
         allowRefund: allowRefund !== undefined ? allowRefund : false,
