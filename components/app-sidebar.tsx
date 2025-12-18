@@ -125,12 +125,12 @@ const data = {
       icon: IconAdjustments,
       moduleId: "variant-management"
     },
-    {
-      title: "Product Variants",
-      url: "/dashboard/product-variants",
-      icon: IconTag,
-      moduleId: "variant-management"
-    },
+    // {
+    //   title: "Product Variants",
+    //   url: "/dashboard/product-variants",
+    //   icon: IconTag,
+    //   moduleId: "variant-management"
+    // },
     {
       title: "Taxes",
       url: "/dashboard/taxes",

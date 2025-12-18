@@ -79,7 +79,7 @@ async function createOrderHandler(request: NextRequest, context: PosContext) {
 
     const tenantDb = await getTenantClientForPOS(context.tenantId)
     const storeId = context.device.storeId
-    const employeeId = context.session!.employeeId
+    const employeeId = context.session!.employee.id
 
     // Check for duplicate localId (offline sync conflict detection)
     const existingOrder = await tenantDb.order.findFirst({
@@ -222,7 +222,6 @@ async function createOrderHandler(request: NextRequest, context: PosContext) {
                 previousStock: 0, // TODO: Get actual previous stock
                 newStock: 0, // TODO: Get actual new stock
                 reason: `Sale - Order ${orderNumber}`,
-                userId: employeeId,
               },
             })
           }
@@ -284,7 +283,6 @@ async function createOrderHandler(request: NextRequest, context: PosContext) {
               select: {
                 id: true,
                 name: true,
-                type: true,
               },
             },
           },

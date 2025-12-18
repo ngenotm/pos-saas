@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react"
 import { useSession } from "next-auth/react"
+import { useSelectedStore } from "@/hooks/use-selected-store"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -103,10 +104,12 @@ const ATTENDANCE_STATUS = [
 
 export default function AttendancePage() {
   const { data: session } = useSession()
+  const selectedStoreId = useSelectedStore()
   const [attendances, setAttendances] = useState<Attendance[]>([])
   const [employees, setEmployees] = useState<Employee[]>([])
   const [stores, setStores] = useState<Store[]>([])
   const [loading, setLoading] = useState(true)
+  const [tenantId, setTenantId] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
   // Filters
@@ -146,31 +149,56 @@ export default function AttendancePage() {
   // Active clock-ins (employees currently clocked in)
   const [activeClockins, setActiveClockins] = useState<Attendance[]>([])
 
+  // Fetch tenant
+  useEffect(() => {
+    const fetchTenant = async () => {
+      try {
+        const response = await fetch("/api/tenant/current")
+        if (response.ok) {
+          const tenant = await response.json()
+          setTenantId(tenant.id)
+        }
+      } catch (error) {
+        console.error("Error loading tenant:", error)
+        toast.error("Error loading tenant information")
+      }
+    }
+    fetchTenant()
+  }, [])
+  
   // Fetch employees
-  const fetchEmployees = async () => {
-    try {
-      const response = await fetch("/api/tenant/employees")
-      if (response.ok) {
-        const data = await response.json()
-        setEmployees(data.employees || [])
+  useEffect(() => {
+    const fetchEmployees = async () => {
+      if (!tenantId) return
+      try {
+        const response = await fetch(`/api/tenant/employees?tenantId=${tenantId}`)
+        if (response.ok) {
+          const data = await response.json()
+          setEmployees(data.employees || [])
+        }
+      } catch (error) {
+        console.error("Error loading employees:", error)
       }
-    } catch (error) {
-      console.error("Error fetching employees:", error)
     }
-  }
-
+    fetchEmployees()
+  }, [tenantId])
+  
   // Fetch stores
-  const fetchStores = async () => {
-    try {
-      const response = await fetch("/api/tenant/stores")
-      if (response.ok) {
-        const data = await response.json()
-        setStores(data.stores || [])
+  useEffect(() => {
+    const fetchStores = async () => {
+      if (!tenantId) return
+      try {
+        const response = await fetch(`/api/tenant/stores?tenantId=${tenantId}`)
+        if (response.ok) {
+          const data = await response.json()
+          setStores(data.stores || [])
+        }
+      } catch (error) {
+        console.error("Error loading stores:", error)
       }
-    } catch (error) {
-      console.error("Error fetching stores:", error)
     }
-  }
+    fetchStores()
+  }, [tenantId])
 
   // Fetch attendance records
   const fetchAttendances = useCallback(async () => {
@@ -221,12 +249,7 @@ export default function AttendancePage() {
       setLoading(false)
     }
   }, [pagination.page, selectedEmployee, selectedStore, selectedStatus, startDate, endDate])
-
-  useEffect(() => {
-    fetchEmployees()
-    fetchStores()
-  }, [])
-
+  
   useEffect(() => {
     fetchAttendances()
   }, [fetchAttendances])

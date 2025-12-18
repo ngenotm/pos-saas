@@ -121,10 +121,10 @@ const fallbackData = {
           title: "Master Variants",
           url: "/dashboard/master-variants",
         },
-        {
-          title: "Product Variants",
-          url: "/dashboard/product-variants",
-        },
+        // {
+        //   title: "Product Variants",
+        //   url: "/dashboard/product-variants",
+        // },
         {
           title: "Promotions",
           url: "/dashboard/promotions",

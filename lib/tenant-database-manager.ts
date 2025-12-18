@@ -4194,6 +4194,7 @@ export class TenantDatabaseManager {
         (gen_random_uuid()::text, 'customers', 'Customers', 'Customer relationship management', 'sales', 21, true),
         (gen_random_uuid()::text, 'invoices', 'Invoices', 'Invoice and billing management', 'sales', 22, true),
         (gen_random_uuid()::text, 'promotions', 'Promotions', 'Discount and promotion management', 'sales', 23, true),
+        (gen_random_uuid()::text, 'appointments', 'Appointments', 'Appointment scheduling and management', 'sales', 24, true),
         
         -- Financial & Accounting
         (gen_random_uuid()::text, 'accounting', 'Accounting', 'Journal entries and chart of accounts', 'financial', 30, true),
