@@ -46,6 +46,9 @@ interface Product {
   cost?: number
   stock: number // This will be calculated from inventory
   isActive: boolean
+  productType?: 'SIMPLE' | 'COMBO'
+  allowComboCustomization?: boolean
+  comboTrackInventory?: boolean
   category?: {
     id: string
     name: string
@@ -71,6 +74,7 @@ interface Product {
   _count?: {
     variantDimensions: number
     variantCombinations: number
+    comboItems?: number
   }
 }
 
@@ -379,6 +383,7 @@ export default function ProductsPage() {
             <TableRow>
               <TableHead>SKU</TableHead>
               <TableHead>Name</TableHead>
+              <TableHead>Type</TableHead>
               <TableHead>Category</TableHead>
               <TableHead>Variants</TableHead>
               <TableHead className="text-right">Price</TableHead>
@@ -393,13 +398,13 @@ export default function ProductsPage() {
           <TableBody>
             {loading ? (
               <TableRow>
-                <TableCell colSpan={9} className="text-center py-8">
+                <TableCell colSpan={10} className="text-center py-8">
                   Loading...
                 </TableCell>
               </TableRow>
             ) : products.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={9} className="text-center py-8">
+                <TableCell colSpan={10} className="text-center py-8">
                   <div className="flex flex-col items-center gap-2">
                     <p className="text-muted-foreground">No products found</p>
                     <Button
@@ -419,6 +424,16 @@ export default function ProductsPage() {
                     {product.sku || 'N/A'}
                   </TableCell>
                   <TableCell className="font-medium">{product.name || 'Unnamed'}</TableCell>
+                  <TableCell>
+                    {product.productType === 'COMBO' ? (
+                      <Badge variant="default" className="bg-purple-500 hover:bg-purple-600">
+                        Combo
+                        {product._count?.comboItems ? ` (${product._count.comboItems})` : ''}
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline">Simple</Badge>
+                    )}
+                  </TableCell>
                   <TableCell>
                     {product.category ? (
                       <Badge variant="outline">{product.category.name}</Badge>

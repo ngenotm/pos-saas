@@ -147,6 +147,22 @@ async function handler(request: NextRequest, context: PosContext) {
               cost: true,
             },
           },
+          comboItems: {
+            include: {
+              componentProduct: {
+                select: {
+                  id: true,
+                  sku: true,
+                  name: true,
+                  price: true,
+                  stock: true,
+                  trackInventory: true,
+                  image: true,
+                  barcode: true,
+                }
+              }
+            }
+          },
         },
       }),
       // Get total count for pagination

@@ -96,12 +96,18 @@ interface Order {
   originalOrderId?: string
   notes?: string
   createdAt: string
+  cashDrawerSessionId?: string
   customer?: {
     id: string
     firstName: string
     lastName: string
     email?: string
     phone?: string
+  }
+  cashDrawerSession?: {
+    id: string
+    sessionNumber: string
+    isOpen: boolean
   }
   items: OrderItem[]
   payments: Payment[]
@@ -420,6 +426,7 @@ export default function OrdersPage() {
                   <TableHead className="text-right">Total</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Payment</TableHead>
+                  <TableHead>Cash Drawer</TableHead>
                   <TableHead>Date</TableHead>
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
@@ -427,13 +434,13 @@ export default function OrdersPage() {
               <TableBody>
                 {loading ? (
                   <TableRow>
-                    <TableCell colSpan={8} className="text-center py-8">
+                    <TableCell colSpan={9} className="text-center py-8">
                       Loading...
                     </TableCell>
                   </TableRow>
                 ) : orders.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={8} className="text-center py-8">
+                    <TableCell colSpan={9} className="text-center py-8">
                       <p className="text-muted-foreground">No orders found</p>
                     </TableCell>
                   </TableRow>
@@ -474,6 +481,27 @@ export default function OrdersPage() {
                         <Badge variant={getPaymentStatusColor(order.paymentStatus) as any}>
                           {order.paymentStatus}
                         </Badge>
+                      </TableCell>
+                      <TableCell>
+                        {order.cashDrawerSession ? (
+                          <div>
+                            <Link 
+                              href={`/dashboard/cash-drawer-sessions/${order.cashDrawerSession.id}`}
+                              className="text-sm font-medium text-blue-600 hover:underline"
+                            >
+                              {order.cashDrawerSession.sessionNumber}
+                            </Link>
+                            <div className="text-xs text-muted-foreground">
+                              {order.cashDrawerSession.isOpen ? (
+                                <Badge variant="default" className="text-xs">Open</Badge>
+                              ) : (
+                                <Badge variant="secondary" className="text-xs">Closed</Badge>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-sm text-muted-foreground">-</span>
+                        )}
                       </TableCell>
                       <TableCell>
                         {new Date(order.createdAt).toLocaleDateString()}

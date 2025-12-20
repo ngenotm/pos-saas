@@ -138,6 +138,24 @@ export async function GET(request: NextRequest) {
             },
           },
         },
+        comboItems: {
+          include: {
+            componentProduct: {
+              select: {
+                id: true,
+                sku: true,
+                name: true,
+                price: true,
+                stock: true,
+                trackInventory: true,
+                image: true,
+              }
+            }
+          },
+          orderBy: {
+            sortOrder: 'asc'
+          }
+        },
       },
     });
 
@@ -195,6 +213,7 @@ export async function GET(request: NextRequest) {
     console.log("Date filter:", dateFilter);
     console.log("Categories:", categories.length);
     console.log("Products:", products.length);
+    console.log("Combo Products:", products.filter((p: any) => p.productType === 'COMBO').length);
     console.log("Variant Templates:", variantTemplates.length);
     console.log("Customers:", customers.length);
     console.log("Inventory Records:", inventory.length);

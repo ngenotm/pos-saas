@@ -88,6 +88,7 @@ interface Order {
   customerId: string | null
   employeeId: string | null
   posDeviceId: string | null
+  cashDrawerSessionId: string | null
   orderNumber: string
   subtotal: number
   tax: number
@@ -134,6 +135,13 @@ interface Order {
     id: string
     deviceName: string
     deviceCode: string
+  } | null
+  cashDrawerSession: {
+    id: string
+    sessionNumber: string
+    isOpen: boolean
+    openedAt: string
+    closedAt: string | null
   } | null
   items: OrderItem[]
   payments: Payment[]
@@ -586,6 +594,54 @@ export default function OrderDetailsPage() {
                 <p className="text-muted-foreground text-xs">
                   Code: {order.posDevice.deviceCode}
                 </p>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Cash Drawer Session */}
+          {order.cashDrawerSession && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-lg">
+                  <IconCash className="h-5 w-5" />
+                  Cash Drawer Session
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2 text-sm">
+                <div>
+                  <Link 
+                    href={`/dashboard/cash-drawer-sessions/${order.cashDrawerSession.id}`}
+                    className="font-medium text-blue-600 hover:underline"
+                  >
+                    {order.cashDrawerSession.sessionNumber}
+                  </Link>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Status</span>
+                  <Badge variant={order.cashDrawerSession.isOpen ? "default" : "secondary"}>
+                    {order.cashDrawerSession.isOpen ? "Open" : "Closed"}
+                  </Badge>
+                </div>
+                <div className="flex justify-between pt-2 border-t">
+                  <span className="text-muted-foreground">Opened</span>
+                  <span className="font-medium text-xs">
+                    {new Date(order.cashDrawerSession.openedAt).toLocaleString("en-US", {
+                      dateStyle: "short",
+                      timeStyle: "short",
+                    })}
+                  </span>
+                </div>
+                {order.cashDrawerSession.closedAt && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Closed</span>
+                    <span className="font-medium text-xs">
+                      {new Date(order.cashDrawerSession.closedAt).toLocaleString("en-US", {
+                        dateStyle: "short",
+                        timeStyle: "short",
+                      })}
+                    </span>
+                  </div>
+                )}
               </CardContent>
             </Card>
           )}

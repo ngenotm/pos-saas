@@ -36,14 +36,30 @@ interface Tax {
   isActive: boolean
 }
 
+interface ComboItem {
+  id?: string
+  componentProductId: string
+  componentProduct?: any
+  groupName: string
+  quantity: number
+  priceAdjustment: number
+  priceAdjustmentType: 'FIXED' | 'PERCENTAGE'
+  sortOrder: number
+  required: boolean
+}
+
 export function ProductForm({ product, tenantId, onSuccess }: ProductFormProps) {
   const [loading, setLoading] = useState(false)
   const [loadingCategories, setLoadingCategories] = useState(true)
   const [loadingTaxes, setLoadingTaxes] = useState(true)
+  const [loadingProducts, setLoadingProducts] = useState(false)
   const [categories, setCategories] = useState<Category[]>([])
   const [availableTaxes, setAvailableTaxes] = useState<Tax[]>([])
   const [selectedTaxes, setSelectedTaxes] = useState<Tax[]>([])
   const [taxDropdownOpen, setTaxDropdownOpen] = useState(false)
+  const [availableProducts, setAvailableProducts] = useState<any[]>([])
+  const [comboItems, setComboItems] = useState<ComboItem[]>([])
+  const [showAddComboItem, setShowAddComboItem] = useState(false)
   const [formData, setFormData] = useState({
     sku: product?.sku || "",
     barcode: product?.barcode || "",
@@ -61,6 +77,9 @@ export function ProductForm({ product, tenantId, onSuccess }: ProductFormProps) 
     taxable: product?.taxable ?? true,
     trackInventory: product?.trackInventory ?? true,
     isActive: product?.isActive ?? true,
+    productType: product?.productType || "SIMPLE",
+    allowComboCustomization: product?.allowComboCustomization ?? false,
+    comboTrackInventory: product?.comboTrackInventory ?? true,
   })
 
   // Reset form when product changes (create vs edit mode)
@@ -82,6 +101,9 @@ export function ProductForm({ product, tenantId, onSuccess }: ProductFormProps) 
       taxable: product?.taxable ?? true,
       trackInventory: product?.trackInventory ?? true,
       isActive: product?.isActive ?? true,
+      productType: product?.productType || "SIMPLE",
+      allowComboCustomization: product?.allowComboCustomization ?? false,
+      comboTrackInventory: product?.comboTrackInventory ?? true,
     })
 
     // Set selected taxes from product relationships
@@ -170,6 +192,56 @@ export function ProductForm({ product, tenantId, onSuccess }: ProductFormProps) 
     fetchTaxes()
   }, [tenantId, formData.categoryId])
 
+  // Fetch available products for combo items
+  useEffect(() => {
+    const fetchProducts = async () => {
+      if (!tenantId || formData.productType !== "COMBO") {
+        return
+      }
+
+      try {
+        setLoadingProducts(true)
+        const response = await fetch(`/api/tenant/products?tenantId=${tenantId}&limit=1000`)
+        
+        if (response.ok) {
+          const data = await response.json()
+          // Filter out the current product if editing
+          const filtered = product 
+            ? data.products.filter((p: any) => p.id !== product.id)
+            : data.products
+          setAvailableProducts(filtered || [])
+        }
+      } catch (error) {
+        console.error("Error fetching products:", error)
+        setAvailableProducts([])
+      } finally {
+        setLoadingProducts(false)
+      }
+    }
+
+    fetchProducts()
+  }, [tenantId, formData.productType, product])
+
+  // Load existing combo items when editing
+  useEffect(() => {
+    if (product?.comboItems) {
+      const items = product.comboItems.map((item: any, index: number) => ({
+        id: item.id,
+        componentProductId: item.componentProductId,
+        componentProduct: item.componentProduct,
+        groupName: item.groupName || "",
+        quantity: item.quantity || 1,
+        priceAdjustment: item.priceAdjustment || 0,
+        priceAdjustmentType: item.priceAdjustmentType || "FIXED",
+        sortOrder: item.sortOrder ?? index,
+        required: item.required ?? true,
+      }))
+      setComboItems(items)
+    } else {
+      setComboItems([])
+    }
+  }, [product])
+
   // Tax management functions
   const addTax = (tax: Tax) => {
     if (!selectedTaxes.find(t => t.id === tax.id)) {
@@ -180,6 +252,35 @@ export function ProductForm({ product, tenantId, onSuccess }: ProductFormProps) 
 
   const removeTax = (taxId: string) => {
     setSelectedTaxes(selectedTaxes.filter(t => t.id !== taxId))
+  }
+
+  // Combo items management functions
+  const addComboItem = (productId: string) => {
+    const selectedProduct = availableProducts.find(p => p.id === productId)
+    if (!selectedProduct) return
+
+    const newItem: ComboItem = {
+      componentProductId: productId,
+      componentProduct: selectedProduct,
+      groupName: "",
+      quantity: 1,
+      priceAdjustment: 0,
+      priceAdjustmentType: "FIXED",
+      sortOrder: comboItems.length,
+      required: true,
+    }
+    setComboItems([...comboItems, newItem])
+    setShowAddComboItem(false)
+  }
+
+  const updateComboItem = (index: number, updates: Partial<ComboItem>) => {
+    const updated = [...comboItems]
+    updated[index] = { ...updated[index], ...updates }
+    setComboItems(updated)
+  }
+
+  const removeComboItem = (index: number) => {
+    setComboItems(comboItems.filter((_, i) => i !== index))
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -208,6 +309,16 @@ export function ProductForm({ product, tenantId, onSuccess }: ProductFormProps) 
           ...formData,
           tenantId: tenantId,
           taxIds: selectedTaxes.map(tax => tax.id), // Send selected tax IDs
+          comboItems: formData.productType === "COMBO" ? comboItems.map((item, index) => ({
+            id: item.id, // Include ID if editing existing item
+            componentProductId: item.componentProductId,
+            groupName: item.groupName || null,
+            quantity: item.quantity,
+            priceAdjustment: item.priceAdjustment,
+            priceAdjustmentType: item.priceAdjustmentType,
+            sortOrder: index,
+            required: item.required,
+          })) : undefined,
         }),
       })
 
@@ -268,6 +379,197 @@ export function ProductForm({ product, tenantId, onSuccess }: ProductFormProps) 
           disabled={loading}
         />
       </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="productType">Product Type *</Label>
+        <Select
+          value={formData.productType}
+          onValueChange={(value) => handleChange("productType", value)}
+          disabled={loading}
+        >
+          <SelectTrigger id="productType">
+            <SelectValue placeholder="Select product type" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="SIMPLE">Simple Product</SelectItem>
+            <SelectItem value="COMBO">Combo/Bundle Product</SelectItem>
+          </SelectContent>
+        </Select>
+        <p className="text-sm text-muted-foreground">
+          {formData.productType === "SIMPLE" 
+            ? "A regular standalone product" 
+            : "A bundle of multiple products (e.g., meal combos)"}
+        </p>
+      </div>
+
+      {formData.productType === "COMBO" && (
+        <div className="space-y-4 p-4 border rounded-lg bg-muted/30">
+          <div className="flex items-center space-x-2">
+            <Checkbox
+              id="allowComboCustomization"
+              checked={formData.allowComboCustomization}
+              onCheckedChange={(checked) => handleChange("allowComboCustomization", checked === true)}
+              disabled={loading}
+            />
+            <Label htmlFor="allowComboCustomization" className="cursor-pointer font-normal">
+              Allow customers to customize combo items
+            </Label>
+          </div>
+
+          <div className="flex items-center space-x-2">
+            <Checkbox
+              id="comboTrackInventory"
+              checked={formData.comboTrackInventory}
+              onCheckedChange={(checked) => handleChange("comboTrackInventory", checked === true)}
+              disabled={loading}
+            />
+            <Label htmlFor="comboTrackInventory" className="cursor-pointer font-normal">
+              Track inventory at component level
+            </Label>
+          </div>
+
+          <div className="space-y-3 pt-2 border-t">
+            <div className="flex items-center justify-between">
+              <Label className="text-base">Combo Components</Label>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setShowAddComboItem(!showAddComboItem)}
+                disabled={loading || loadingProducts}
+              >
+                <IconPlus className="w-4 h-4 mr-1" />
+                Add Component
+              </Button>
+            </div>
+
+            {showAddComboItem && (
+              <div className="p-3 bg-muted rounded-md">
+                <Label htmlFor="addProduct">Select Product to Add</Label>
+                <Select onValueChange={addComboItem} disabled={loading || loadingProducts}>
+                  <SelectTrigger id="addProduct" className="mt-2">
+                    <SelectValue placeholder={loadingProducts ? "Loading products..." : "Choose a product"} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {availableProducts.length === 0 ? (
+                      <SelectItem value="none" disabled>No products available</SelectItem>
+                    ) : (
+                      availableProducts.map((p) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          {p.name} - {p.sku}
+                        </SelectItem>
+                      ))
+                    )}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
+            {comboItems.length === 0 ? (
+              <div className="p-4 text-center text-sm text-muted-foreground border-2 border-dashed rounded-md">
+                No components added yet. Click "Add Component" to start building your combo.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {comboItems.map((item, index) => (
+                  <div key={index} className="p-3 bg-muted/50 rounded-md space-y-3">
+                    <div className="flex items-start justify-between">
+                      <div className="flex-1">
+                        <div className="font-medium">{item.componentProduct?.name || "Product"}</div>
+                        <div className="text-sm text-muted-foreground">{item.componentProduct?.sku}</div>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => removeComboItem(index)}
+                        disabled={loading}
+                      >
+                        <IconX className="w-4 h-4" />
+                      </Button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <Label htmlFor={`group-${index}`} className="text-xs">Group Name</Label>
+                        <Input
+                          id={`group-${index}`}
+                          value={item.groupName}
+                          onChange={(e) => updateComboItem(index, { groupName: e.target.value })}
+                          placeholder="e.g., Main Item, Side"
+                          disabled={loading}
+                          className="h-8 text-sm"
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor={`qty-${index}`} className="text-xs">Quantity</Label>
+                        <Input
+                          id={`qty-${index}`}
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          value={item.quantity}
+                          onChange={(e) => updateComboItem(index, { quantity: parseFloat(e.target.value) || 1 })}
+                          disabled={loading}
+                          className="h-8 text-sm"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <Label htmlFor={`adj-type-${index}`} className="text-xs">Price Adjustment Type</Label>
+                        <Select
+                          value={item.priceAdjustmentType}
+                          onValueChange={(value: 'FIXED' | 'PERCENTAGE') => 
+                            updateComboItem(index, { priceAdjustmentType: value })
+                          }
+                          disabled={loading}
+                        >
+                          <SelectTrigger id={`adj-type-${index}`} className="h-8 text-sm">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="FIXED">Fixed Amount</SelectItem>
+                            <SelectItem value="PERCENTAGE">Percentage</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div>
+                        <Label htmlFor={`adj-${index}`} className="text-xs">
+                          Adjustment ({item.priceAdjustmentType === 'PERCENTAGE' ? '%' : '$'})
+                        </Label>
+                        <Input
+                          id={`adj-${index}`}
+                          type="number"
+                          step="0.01"
+                          value={item.priceAdjustment}
+                          onChange={(e) => updateComboItem(index, { priceAdjustment: parseFloat(e.target.value) || 0 })}
+                          placeholder="0.00"
+                          disabled={loading}
+                          className="h-8 text-sm"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex items-center space-x-2">
+                      <Checkbox
+                        id={`required-${index}`}
+                        checked={item.required}
+                        onCheckedChange={(checked) => updateComboItem(index, { required: checked === true })}
+                        disabled={loading}
+                      />
+                      <Label htmlFor={`required-${index}`} className="text-xs cursor-pointer font-normal">
+                        Required component
+                      </Label>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="space-y-2">
         <Label htmlFor="category">Category</Label>
@@ -348,28 +650,40 @@ export function ProductForm({ product, tenantId, onSuccess }: ProductFormProps) 
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
-        <div className="space-y-2">
-          <Label htmlFor="stock">Stock Quantity</Label>
-          <Input
-            id="stock"
-            type="number"
-            value={formData.stock}
-            onChange={(e) => handleChange("stock", parseInt(e.target.value))}
-            disabled={loading}
-          />
+      {formData.productType === "SIMPLE" && (
+        <div className="grid grid-cols-2 gap-4">
+          <div className="space-y-2">
+            <Label htmlFor="stock">Stock Quantity</Label>
+            <Input
+              id="stock"
+              type="number"
+              value={formData.stock}
+              onChange={(e) => handleChange("stock", parseInt(e.target.value))}
+              disabled={loading}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="lowStockThreshold">Low Stock Alert</Label>
+            <Input
+              id="lowStockThreshold"
+              type="number"
+              value={formData.lowStockThreshold}
+              onChange={(e) => handleChange("lowStockThreshold", parseInt(e.target.value))}
+              disabled={loading}
+            />
+          </div>
         </div>
-        <div className="space-y-2">
-          <Label htmlFor="lowStockThreshold">Low Stock Alert</Label>
-          <Input
-            id="lowStockThreshold"
-            type="number"
-            value={formData.lowStockThreshold}
-            onChange={(e) => handleChange("lowStockThreshold", parseInt(e.target.value))}
-            disabled={loading}
-          />
+      )}
+
+      {formData.productType === "COMBO" && (
+        <div className="p-3 bg-amber-50 border border-amber-200 rounded-md">
+          <p className="text-sm text-amber-800">
+            <strong>Combo Inventory:</strong> {formData.comboTrackInventory 
+              ? "Inventory will be tracked at the component product level" 
+              : "Inventory tracking disabled for this combo"}
+          </p>
         </div>
-      </div>
+      )}
 
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-2">
@@ -481,17 +795,19 @@ export function ProductForm({ product, tenantId, onSuccess }: ProductFormProps) 
           </div>
         )}
 
-        <div className="flex items-center space-x-2">
-          <Checkbox
-            id="trackInventory"
-            checked={formData.trackInventory}
-            onCheckedChange={(checked) => handleChange("trackInventory", checked)}
-            disabled={loading}
-          />
-          <Label htmlFor="trackInventory" className="cursor-pointer">
-            Track inventory
-          </Label>
-        </div>
+        {formData.productType === "SIMPLE" && (
+          <div className="flex items-center space-x-2">
+            <Checkbox
+              id="trackInventory"
+              checked={formData.trackInventory}
+              onCheckedChange={(checked) => handleChange("trackInventory", checked)}
+              disabled={loading}
+            />
+            <Label htmlFor="trackInventory" className="cursor-pointer">
+              Track inventory
+            </Label>
+          </div>
+        )}
 
         <div className="flex items-center space-x-2">
           <Checkbox

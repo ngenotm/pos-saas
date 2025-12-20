@@ -35,6 +35,7 @@ export async function OPTIONS() {
  *         orderStatus: string,
  *         customerId: string (optional),
  *         employeeId: string (optional),
+ *         cashDrawerSessionId: string (optional) - link to cash drawer session,
  *         tableNumber: string (optional),
  *         totalAmount: number (required),
  *         subtotal: number (required),
@@ -56,7 +57,21 @@ export async function OPTIONS() {
  *             unitType: string (optional) - 'piece', 'kg', etc. (default: 'piece'),
  *             modifiers: array (optional) - [{name, price}],
  *             specialInstructions: string (optional) - kitchen notes,
- *             notes: string (optional)
+ *             notes: string (optional),
+ *             comboSelection: object (optional) - for combo products only:
+ *               {
+ *                 allowCustomization: boolean,
+ *                 items: [
+ *                   {
+ *                     componentProductId: string (required),
+ *                     componentName: string,
+ *                     groupName: string (optional),
+ *                     quantity: number (required),
+ *                     priceAdjustment: number (optional),
+ *                     priceAdjustmentType: "FIXED" | "PERCENTAGE" (optional)
+ *                   }
+ *                 ]
+ *               }
  *           }
  *         ]
  *       }
@@ -151,8 +166,24 @@ export async function POST(request: NextRequest) {
           continue
         }
 
+        // Validate cashDrawerSessionId if provided
+        if (orderData.cashDrawerSessionId) {
+          const session = await tenantDb.cashDrawerSession.findUnique({
+            where: { id: orderData.cashDrawerSessionId },
+          })
+
+          if (!session) {
+            results.failed++
+            results.errors.push({
+              orderNumber: orderData.orderNumber,
+              error: `Cash drawer session not found: ${orderData.cashDrawerSessionId}`,
+            })
+            continue
+          }
+        }
+
         // Create order with items in a transaction
-        await tenantDb.order.create({
+        const order = await tenantDb.order.create({
           data: {
             storeId: device.storeId,
             orderNumber: orderData.orderNumber,
@@ -160,6 +191,7 @@ export async function POST(request: NextRequest) {
             status: orderData.orderStatus || "COMPLETED",
             customerId: orderData.customerId || null,
             employeeId: orderData.employeeId || null,
+            cashDrawerSessionId: orderData.cashDrawerSessionId || null,
             tableNumber: orderData.tableNumber || null,
             total: orderData.totalAmount,
             subtotal: orderData.subtotal,
@@ -185,15 +217,66 @@ export async function POST(request: NextRequest) {
               })),
             },
           },
+          include: {
+            items: true,
+          },
         })
+
+        // Create combo selections if present
+        for (let i = 0; i < orderData.items.length; i++) {
+          const item = orderData.items[i]
+          const createdItem = order.items[i]
+          
+          if (item.comboSelection && item.comboSelection.items && item.comboSelection.items.length > 0) {
+            // Store the full selection as JSON in selections field
+            const selections = {
+              allowCustomization: item.comboSelection.allowCustomization || false,
+              items: item.comboSelection.items,
+            }
+
+            await tenantDb.comboSelection.create({
+              data: {
+                orderItemId: createdItem.id,
+                selections: JSON.stringify(selections),
+                comboSelectionItems: {
+                  create: item.comboSelection.items.map((comboItem: any) => ({
+                    productId: comboItem.componentProductId,
+                    groupId: comboItem.groupName || null,
+                    variantCombinationId: comboItem.variantCombinationId || null,
+                    quantity: comboItem.quantity,
+                    priceAdjustment: comboItem.priceAdjustment || 0,
+                  })),
+                },
+              },
+            })
+          }
+        }
 
         results.success++
       } catch (error: any) {
         console.error(`[POS Sync] Error creating order ${orderData.orderNumber}:`, error)
         results.failed++
+        
+        // Provide more specific error messages
+        let errorMessage = error.message || "Unknown error occurred"
+        
+        // Check for foreign key constraint violations
+        if (error.code === 'P2003') {
+          if (error.meta?.field_name?.includes('cashDrawerSessionId')) {
+            errorMessage = `Invalid cash drawer session ID: ${orderData.cashDrawerSessionId}`
+          } else if (error.meta?.field_name?.includes('customerId')) {
+            errorMessage = `Invalid customer ID: ${orderData.customerId}`
+          } else if (error.meta?.field_name?.includes('employeeId')) {
+            errorMessage = `Invalid employee ID: ${orderData.employeeId}`
+          } else {
+            errorMessage = `Foreign key constraint failed: ${error.meta?.field_name || 'unknown field'}`
+          }
+        }
+        
         results.errors.push({
           orderNumber: orderData.orderNumber,
-          error: error.message || "Unknown error occurred",
+          error: errorMessage,
+          code: error.code,
         })
       }
     }
@@ -315,6 +398,30 @@ export async function GET(request: NextRequest) {
                 id: true,
                 name: true,
                 sku: true,
+                productType: true,
+              },
+            },
+            comboSelection: {
+              include: {
+                comboSelectionItems: {
+                  include: {
+                    product: {
+                      select: {
+                        id: true,
+                        name: true,
+                        sku: true,
+                        price: true,
+                      },
+                    },
+                    variantCombination: {
+                      select: {
+                        id: true,
+                        sku: true,
+                        price: true,
+                      },
+                    },
+                  },
+                },
               },
             },
           },
@@ -333,6 +440,15 @@ export async function GET(request: NextRequest) {
             id: true,
             firstName: true,
             lastName: true,
+          },
+        },
+        cashDrawerSession: {
+          select: {
+            id: true,
+            sessionNumber: true,
+            isOpen: true,
+            openedAt: true,
+            closedAt: true,
           },
         },
       },

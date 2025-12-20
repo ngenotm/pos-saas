@@ -58,6 +58,22 @@ export const GET = withDeviceAuth(async (request: NextRequest, context: any) => 
             cost: true,
           },
         },
+        comboItems: {
+          include: {
+            componentProduct: {
+              select: {
+                id: true,
+                sku: true,
+                name: true,
+                price: true,
+                stock: true,
+                trackInventory: true,
+                image: true,
+                barcode: true,
+              }
+            }
+          }
+        },
       },
     })
 

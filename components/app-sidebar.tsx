@@ -40,6 +40,7 @@ import {
   IconCheckbox,
   IconClipboardList,
   IconShoppingCart,
+  IconCash,
 } from "@tabler/icons-react"
 import { useLocaleContext } from './locale-provider'
 
@@ -125,12 +126,12 @@ const data = {
       icon: IconAdjustments,
       moduleId: "variant-management"
     },
-    {
-      title: "Product Variants",
-      url: "/dashboard/product-variants",
-      icon: IconTag,
-      moduleId: "variant-management"
-    },
+    // {
+    //   title: "Product Variants",
+    //   url: "/dashboard/product-variants",
+    //   icon: IconTag,
+    //   moduleId: "variant-management"
+    // },
     {
       title: "Taxes",
       url: "/dashboard/taxes",
@@ -163,6 +164,10 @@ const data = {
         {
           title: "Orders",
           url: "/dashboard/orders",
+        },
+        {
+          title: "Cash Drawer Sessions",
+          url: "/dashboard/cash-drawer-sessions",
         },
       ],
     },

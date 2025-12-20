@@ -76,15 +76,20 @@ export const authOptions: NextAuthOptions = {
         token.id = user.id
         token.role = user.role
         
-        // Fetch tenant membership
-        const membership = await mainPrisma.tenantMember.findFirst({
-          where: { userId: user.id },
-          include: { tenant: true },
-        })
-        
-        if (membership) {
-          token.tenantId = membership.tenantId
-          token.tenantRole = membership.role
+        try {
+          // Fetch tenant membership
+          const membership = await mainPrisma.tenantMember.findFirst({
+            where: { userId: user.id },
+            include: { tenant: true },
+          })
+          
+          if (membership) {
+            token.tenantId = membership.tenantId
+            token.tenantRole = membership.role
+          }
+        } catch (error) {
+          console.error("Error fetching tenant membership:", error)
+          // Continue without tenant info rather than failing the entire auth
         }
       }
       return token
@@ -115,8 +120,10 @@ export const authOptions: NextAuthOptions = {
   },
   session: {
     strategy: "jwt",
+    maxAge: 30 * 24 * 60 * 60, // 30 days
   },
   secret: process.env.NEXTAUTH_SECRET,
+  debug: process.env.NODE_ENV === 'development',
 }
 
 const handler = NextAuth(authOptions)
