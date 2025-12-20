@@ -159,6 +159,11 @@ model Product {
   // Tax
   taxable Boolean @default(true)
 
+  // Combo/Bundle Configuration
+  productType              ProductType @default(SIMPLE)
+  allowComboCustomization  Boolean     @default(false) // Allow customer to customize combo items
+  comboTrackInventory      Boolean     @default(true) // Track inventory at component level
+
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -191,8 +196,14 @@ model Product {
   inventoryBatches InventoryBatch[] // Batch tracking
   serialNumbers    SerialNumber[] // Serial number tracking
 
+  // Combo/Bundle Relations
+  comboItems          ProductComboItem[] @relation("ComboProduct") // Items that make up this combo
+  componentOf         ProductComboItem[] @relation("ComponentProduct") // Combos that this product is part of
+  comboSelectionItems ComboSelectionItem[] // Combo selections that include this product
+
   @@index([categoryId])
   @@index([sku])
+  @@index([productType])
   @@map("products")
 }
 
@@ -223,6 +234,51 @@ model ProductStorePrice {
   @@index([storeId])
   @@index([isActive])
   @@map("product_store_prices")
+}
+
+// Product Combo Items (Junction Table)
+// Defines which products are part of a combo and their configuration
+model ProductComboItem {
+  id                   String  @id @default(cuid())
+  comboProductId       String // The combo product (productType = COMBO)
+  componentProductId   String // The component/item product
+  variantCombinationId String? // Optional: specific variant of component
+
+  // Group Configuration
+  groupId          String? // Group identifier (e.g., "main", "side", "drink")
+  groupName        String? // Display name (e.g., "Choose Main Dish")
+  groupDescription String? // Additional info
+
+  // Quantity & Requirements
+  quantity    Int     @default(1) // Default quantity
+  minQuantity Int     @default(0) // Minimum selection (0 = optional)
+  maxQuantity Int? // Maximum selection (null = unlimited)
+  isRequired  Boolean @default(false) // Must be selected
+
+  // Customization
+  isDefault         Boolean @default(false) // Pre-selected by default
+  allowSubstitution Boolean @default(false) // Allow replacing with other items
+  priceAdjustment   Decimal @default(0) @db.Decimal(10, 2) // Additional price (+/-)
+
+  // Display & Status
+  displayOrder Int     @default(0)
+  isAvailable  Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  comboProduct       Product                    @relation("ComboProduct", fields: [comboProductId], references: [id], onDelete: Cascade)
+  componentProduct   Product                    @relation("ComponentProduct", fields: [componentProductId], references: [id], onDelete: Cascade)
+  variantCombination ProductVariantCombination? @relation(fields: [variantCombinationId], references: [id], onDelete: SetNull)
+
+  @@unique([comboProductId, componentProductId, groupId, variantCombinationId])
+  @@index([comboProductId])
+  @@index([componentProductId])
+  @@index([groupId])
+  @@index([isAvailable])
+  @@index([displayOrder])
+  @@map("product_combo_items")
 }
 
 model ProductVariant {
@@ -350,6 +406,10 @@ model ProductVariantCombination {
   inventoryBatches InventoryBatch[] // Batch tracking
   serialNumbers    SerialNumber[] // Serial number tracking
 
+  // Combo Relations
+  comboItems          ProductComboItem[] // Combo items using this variant
+  comboSelectionItems ComboSelectionItem[] // Combo selections using this variant
+
   @@index([productId])
   @@index([sku])
   @@index([barcode])
@@ -457,12 +517,13 @@ model Customer {
 }
 
 model Order {
-  id          String  @id @default(cuid())
-  storeId     String
-  customerId  String?
-  employeeId  String? // Employee who created the order
-  posDeviceId String? // POS device used for the order
-  orderNumber String  @unique
+  id                  String  @id @default(cuid())
+  storeId             String
+  customerId          String?
+  employeeId          String? // Employee who created the order
+  posDeviceId         String? // POS device used for the order
+  cashDrawerSessionId String? // Cash drawer session for this order
+  orderNumber         String  @unique
 
   // Order Type - NEW
   orderType OrderType @default(WALK_IN)
@@ -509,21 +570,23 @@ model Order {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  store           Store            @relation(fields: [storeId], references: [id])
-  customer        Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  employee        Employee?        @relation(fields: [employeeId], references: [id], onDelete: SetNull)
-  posDevice       PosDevice?       @relation(fields: [posDeviceId], references: [id], onDelete: SetNull)
-  items           OrderItem[]
-  payments        Payment[]
-  promotionUsages PromotionUsage[] // Track promotion usage per order
-  invoice         Invoice? // One-to-one relationship with invoice
-  deliveryOrder   DeliveryOrder?   @relation(fields: [deliveryOrderId], references: [id]) // One-to-one for delivery orders
-  deliveryOrderId String?
+  store            Store            @relation(fields: [storeId], references: [id])
+  customer         Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  employee         Employee?        @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  posDevice        PosDevice?       @relation(fields: [posDeviceId], references: [id], onDelete: SetNull)
+  cashDrawerSession CashDrawerSession? @relation(fields: [cashDrawerSessionId], references: [id], onDelete: SetNull)
+  items            OrderItem[]
+  payments         Payment[]
+  promotionUsages  PromotionUsage[] // Track promotion usage per order
+  invoice          Invoice? // One-to-one relationship with invoice
+  deliveryOrder    DeliveryOrder?   @relation(fields: [deliveryOrderId], references: [id]) // One-to-one for delivery orders
+  deliveryOrderId  String?
 
   @@index([storeId])
   @@index([customerId])
   @@index([employeeId])
   @@index([posDeviceId])
+  @@index([cashDrawerSessionId])
   @@index([orderNumber])
   @@index([orderType])
   @@index([isSuspended])
@@ -559,11 +622,52 @@ model OrderItem {
   order              Order                      @relation(fields: [orderId], references: [id], onDelete: Cascade)
   product            Product                    @relation(fields: [productId], references: [id])
   variantCombination ProductVariantCombination? @relation(fields: [variantCombinationId], references: [id])
+  comboSelection     ComboSelection? // One-to-one: combo selections for this order item
 
   @@index([orderId])
   @@index([productId])
   @@index([variantCombinationId])
   @@map("order_items")
+}
+
+// Combo Selection (Customer's choices when ordering a combo)
+model ComboSelection {
+  id          String   @id @default(cuid())
+  orderItemId String   @unique // One-to-one with OrderItem
+  selections  String   @db.Text // JSON: Store selected items with groups
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  orderItem              OrderItem              @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  comboSelectionItems    ComboSelectionItem[] // Detailed relational tracking
+
+  @@index([orderItemId])
+  @@map("combo_selections")
+}
+
+// Combo Selection Items (Individual selected items)
+model ComboSelectionItem {
+  id                   String  @id @default(cuid())
+  comboSelectionId     String
+  groupId              String? // Which group this selection belongs to
+  productId            String // Selected product
+  variantCombinationId String? // Selected variant (if applicable)
+  quantity             Int     @default(1)
+  priceAdjustment      Decimal @default(0) @db.Decimal(10, 2) // Price modifier
+
+  createdAt DateTime @default(now())
+
+  // Relations
+  comboSelection     ComboSelection             @relation(fields: [comboSelectionId], references: [id], onDelete: Cascade)
+  product            Product                    @relation(fields: [productId], references: [id])
+  variantCombination ProductVariantCombination? @relation(fields: [variantCombinationId], references: [id])
+
+  @@index([comboSelectionId])
+  @@index([productId])
+  @@index([groupId])
+  @@index([variantCombinationId])
+  @@map("combo_selection_items")
 }
 
 model Payment {
@@ -1108,6 +1212,11 @@ enum AccountCategory {
   OPERATING_EXPENSE
   NON_OPERATING_EXPENSE
   COST_OF_GOODS_SOLD
+}
+
+enum ProductType {
+  SIMPLE
+  COMBO
 }
 
 // ====================================
@@ -2661,6 +2770,7 @@ model CashDrawerSession {
   posDevice PosDevice?         @relation(fields: [posDeviceId], references: [id], onDelete: SetNull)
   employee  Employee           @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   actions   CashDrawerAction[]
+  orders    Order[] // Orders linked to this session
 
   @@index([storeId])
   @@index([posDeviceId])

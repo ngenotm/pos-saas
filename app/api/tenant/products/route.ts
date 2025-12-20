@@ -77,6 +77,18 @@ export async function GET(req: Request) {
             tax: true
           }
         },
+        comboItems: {
+          include: {
+            componentProduct: {
+              select: {
+                id: true,
+                sku: true,
+                name: true,
+                price: true,
+              }
+            }
+          }
+        },
         inventory: storeId ? {
           where: {
             storeId: storeId
@@ -194,6 +206,10 @@ export async function POST(req: Request) {
       taxable,
       taxIds, // Tax relationships through ProductTax join table
       isActive,
+      productType,
+      allowComboCustomization,
+      comboTrackInventory,
+      comboItems,
     } = body
 
     // Validation
@@ -276,10 +292,25 @@ export async function POST(req: Request) {
         weightUnit: weightUnit || 'kg',
         taxable: taxable !== undefined ? taxable : true,
         isActive: isActive !== undefined ? isActive : true,
+        productType: productType || 'SIMPLE',
+        allowComboCustomization: allowComboCustomization !== undefined ? allowComboCustomization : false,
+        comboTrackInventory: comboTrackInventory !== undefined ? comboTrackInventory : true,
         // Create tax relationships if taxIds provided
         productTaxes: taxIds && Array.isArray(taxIds) && taxIds.length > 0 ? {
           create: taxIds.map((taxId: string) => ({
             taxId: taxId
+          }))
+        } : undefined,
+        // Create combo items if provided
+        comboItems: comboItems && Array.isArray(comboItems) && comboItems.length > 0 ? {
+          create: comboItems.map((item: any) => ({
+            componentProductId: item.componentProductId,
+            groupName: item.groupName || null,
+            quantity: item.quantity || 1,
+            priceAdjustment: item.priceAdjustment || 0,
+            priceAdjustmentType: item.priceAdjustmentType || 'FIXED',
+            sortOrder: item.sortOrder || 0,
+            required: item.required !== undefined ? item.required : true,
           }))
         } : undefined,
       },
@@ -288,6 +319,18 @@ export async function POST(req: Request) {
         productTaxes: {
           include: {
             tax: true
+          }
+        },
+        comboItems: {
+          include: {
+            componentProduct: {
+              select: {
+                id: true,
+                sku: true,
+                name: true,
+                price: true,
+              }
+            }
           }
         }
       },

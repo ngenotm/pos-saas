@@ -40,6 +40,7 @@ import {
   IconCheckbox,
   IconClipboardList,
   IconShoppingCart,
+  IconCash,
 } from "@tabler/icons-react"
 import { useLocaleContext } from './locale-provider'
 
@@ -163,6 +164,10 @@ const data = {
         {
           title: "Orders",
           url: "/dashboard/orders",
+        },
+        {
+          title: "Cash Drawer Sessions",
+          url: "/dashboard/cash-drawer-sessions",
         },
       ],
     },

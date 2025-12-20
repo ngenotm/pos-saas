@@ -35,6 +35,7 @@ import {
   IconFolderOpen,
   IconCheckbox,
   IconClipboardList,
+  IconCash,
 } from "@tabler/icons-react"
 
 import { NavDocuments } from "@/components/nav-documents"
@@ -170,6 +171,10 @@ const fallbackData = {
         {
           title: "Orders",
           url: "/dashboard/orders",
+        },
+        {
+          title: "Cash Drawer Sessions",
+          url: "/dashboard/cash-drawer-sessions",
         },
       ],
     },
@@ -433,6 +438,10 @@ export function AppSidebarFallback({ user, ...props }: React.ComponentProps<type
           {
             title: t('navigation.orders'),
             url: "/dashboard/orders",
+          },
+          {
+            title: "Cash Drawer Sessions",
+            url: "/dashboard/cash-drawer-sessions",
           },
           {
             title: "POS Devices",

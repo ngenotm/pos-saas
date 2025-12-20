@@ -17,6 +17,8 @@
     "prisma:generate": "prisma generate && prisma generate --schema=prisma/schema-tenant.prisma",
     "prisma:generate:main": "prisma generate",
     "prisma:generate:tenant": "prisma generate --schema=prisma/schema-tenant.prisma",
+    "migrate:cash-drawer-session": "tsx scripts/add-cash-drawer-session-to-orders.ts",
+    "test:pos-sync": "tsx scripts/test-pos-order-sync.ts",
     "docs:merge": "node scripts/merge-swagger.js",
     "docs:validate": "npx swagger-cli validate docs/swagger/openapi-complete.json",
     "docs:view": "echo 'Open https://editor.swagger.io/ and paste docs/swagger/openapi-complete.json'"

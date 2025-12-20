@@ -191,6 +191,14 @@ export class TenantDatabaseManager {
         END $$;
       `)
 
+      await pool.query(`
+        DO $$ BEGIN
+          CREATE TYPE "ProductType" AS ENUM ('SIMPLE', 'COMBO');
+        EXCEPTION
+          WHEN duplicate_object THEN null;
+        END $$;
+      `)
+
       // Create payment_methods table
       await pool.query(`
         CREATE TABLE IF NOT EXISTS payment_methods (
@@ -288,6 +296,9 @@ export class TenantDatabaseManager {
           "weightUnit" TEXT DEFAULT 'kg',
           taxable BOOLEAN NOT NULL DEFAULT true,
           "taxRate" DECIMAL(5, 2),
+          "productType" "ProductType" NOT NULL DEFAULT 'SIMPLE',
+          "allowComboCustomization" BOOLEAN NOT NULL DEFAULT false,
+          "comboTrackInventory" BOOLEAN NOT NULL DEFAULT true,
           "isActive" BOOLEAN NOT NULL DEFAULT true,
           "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -301,6 +312,10 @@ export class TenantDatabaseManager {
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "products_sku_idx" ON products(sku)
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "products_productType_idx" ON products("productType")
       `)
 
       // Create product_taxes table (many-to-many relationship between products and taxes)
@@ -531,6 +546,103 @@ export class TenantDatabaseManager {
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "product_variant_store_prices_isActive_idx" ON product_variant_store_prices("isActive")
+      `)
+
+      // Create product_combo_items table (junction table for combo products)
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS product_combo_items (
+          id TEXT PRIMARY KEY,
+          "comboProductId" TEXT NOT NULL,
+          "componentProductId" TEXT NOT NULL,
+          "variantCombinationId" TEXT,
+          "groupId" TEXT,
+          "groupName" TEXT,
+          "groupDescription" TEXT,
+          quantity INTEGER NOT NULL DEFAULT 1,
+          "minQuantity" INTEGER NOT NULL DEFAULT 0,
+          "maxQuantity" INTEGER,
+          "isRequired" BOOLEAN NOT NULL DEFAULT false,
+          "isDefault" BOOLEAN NOT NULL DEFAULT false,
+          "allowSubstitution" BOOLEAN NOT NULL DEFAULT false,
+          "priceAdjustment" DECIMAL(10, 2) NOT NULL DEFAULT 0,
+          "displayOrder" INTEGER NOT NULL DEFAULT 0,
+          "isAvailable" BOOLEAN NOT NULL DEFAULT true,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "product_combo_items_comboProductId_componentProductId_groupId_variantCombinationId_key" UNIQUE ("comboProductId", "componentProductId", "groupId", "variantCombinationId"),
+          CONSTRAINT "product_combo_items_comboProductId_fkey" FOREIGN KEY ("comboProductId") REFERENCES products(id) ON DELETE CASCADE,
+          CONSTRAINT "product_combo_items_componentProductId_fkey" FOREIGN KEY ("componentProductId") REFERENCES products(id) ON DELETE CASCADE,
+          CONSTRAINT "product_combo_items_variantCombinationId_fkey" FOREIGN KEY ("variantCombinationId") REFERENCES product_variant_combinations(id) ON DELETE SET NULL
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "product_combo_items_comboProductId_idx" ON product_combo_items("comboProductId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "product_combo_items_componentProductId_idx" ON product_combo_items("componentProductId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "product_combo_items_groupId_idx" ON product_combo_items("groupId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "product_combo_items_isAvailable_idx" ON product_combo_items("isAvailable")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "product_combo_items_displayOrder_idx" ON product_combo_items("displayOrder")
+      `)
+
+      // Create combo_selections table (customer selections when ordering combos)
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS combo_selections (
+          id TEXT PRIMARY KEY,
+          "orderItemId" TEXT NOT NULL UNIQUE,
+          selections TEXT NOT NULL,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "combo_selections_orderItemId_fkey" FOREIGN KEY ("orderItemId") REFERENCES order_items(id) ON DELETE CASCADE
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "combo_selections_orderItemId_idx" ON combo_selections("orderItemId")
+      `)
+
+      // Create combo_selection_items table (individual selected items)
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS combo_selection_items (
+          id TEXT PRIMARY KEY,
+          "comboSelectionId" TEXT NOT NULL,
+          "groupId" TEXT,
+          "productId" TEXT NOT NULL,
+          "variantCombinationId" TEXT,
+          quantity INTEGER NOT NULL DEFAULT 1,
+          "priceAdjustment" DECIMAL(10, 2) NOT NULL DEFAULT 0,
+          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          CONSTRAINT "combo_selection_items_comboSelectionId_fkey" FOREIGN KEY ("comboSelectionId") REFERENCES combo_selections(id) ON DELETE CASCADE,
+          CONSTRAINT "combo_selection_items_productId_fkey" FOREIGN KEY ("productId") REFERENCES products(id) ON DELETE RESTRICT,
+          CONSTRAINT "combo_selection_items_variantCombinationId_fkey" FOREIGN KEY ("variantCombinationId") REFERENCES product_variant_combinations(id) ON DELETE SET NULL
+        )
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "combo_selection_items_comboSelectionId_idx" ON combo_selection_items("comboSelectionId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "combo_selection_items_productId_idx" ON combo_selection_items("productId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "combo_selection_items_groupId_idx" ON combo_selection_items("groupId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "combo_selection_items_variantCombinationId_idx" ON combo_selection_items("variantCombinationId")
       `)
 
       // Create customers table
@@ -784,6 +896,7 @@ export class TenantDatabaseManager {
           "customerId" TEXT,
           "employeeId" TEXT,
           "posDeviceId" TEXT,
+          "cashDrawerSessionId" TEXT,
           "orderNumber" TEXT UNIQUE NOT NULL,
           "orderType" "OrderType" NOT NULL DEFAULT 'WALK_IN',
           "tableNumber" TEXT,
@@ -831,6 +944,10 @@ export class TenantDatabaseManager {
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "orders_posDeviceId_idx" ON orders("posDeviceId")
+      `)
+
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS "orders_cashDrawerSessionId_idx" ON orders("cashDrawerSessionId")
       `)
 
       await pool.query(`
@@ -3675,6 +3792,23 @@ export class TenantDatabaseManager {
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "cash_drawer_sessions_isOpen_idx" ON cash_drawer_sessions("isOpen")
+      `)
+
+      // Add foreign key constraint from orders to cash_drawer_sessions (now that cash_drawer_sessions exists)
+      await pool.query(`
+        DO $$ 
+        BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM pg_constraint 
+            WHERE conname = 'orders_cashDrawerSessionId_fkey'
+          ) THEN
+            ALTER TABLE orders 
+            ADD CONSTRAINT "orders_cashDrawerSessionId_fkey" 
+            FOREIGN KEY ("cashDrawerSessionId") 
+            REFERENCES cash_drawer_sessions(id) 
+            ON DELETE SET NULL;
+          END IF;
+        END $$;
       `)
 
       // Cash Drawer Actions
