@@ -6,7 +6,7 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "sqlite"
 }
 
 model Store {
@@ -160,9 +160,9 @@ model Product {
   taxable Boolean @default(true)
 
   // Combo/Bundle Configuration
-  productType              ProductType @default(SIMPLE)
-  allowComboCustomization  Boolean     @default(false) // Allow customer to customize combo items
-  comboTrackInventory      Boolean     @default(true) // Track inventory at component level
+  productType             ProductType @default(SIMPLE)
+  allowComboCustomization Boolean     @default(false) // Allow customer to customize combo items
+  comboTrackInventory     Boolean     @default(true) // Track inventory at component level
 
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
@@ -197,8 +197,8 @@ model Product {
   serialNumbers    SerialNumber[] // Serial number tracking
 
   // Combo/Bundle Relations
-  comboItems          ProductComboItem[] @relation("ComboProduct") // Items that make up this combo
-  componentOf         ProductComboItem[] @relation("ComponentProduct") // Combos that this product is part of
+  comboItems          ProductComboItem[]   @relation("ComboProduct") // Items that make up this combo
+  componentOf         ProductComboItem[]   @relation("ComponentProduct") // Combos that this product is part of
   comboSelectionItems ComboSelectionItem[] // Combo selections that include this product
 
   @@index([categoryId])
@@ -570,17 +570,17 @@ model Order {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  store            Store            @relation(fields: [storeId], references: [id])
-  customer         Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  employee         Employee?        @relation(fields: [employeeId], references: [id], onDelete: SetNull)
-  posDevice        PosDevice?       @relation(fields: [posDeviceId], references: [id], onDelete: SetNull)
+  store             Store              @relation(fields: [storeId], references: [id])
+  customer          Customer?          @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  employee          Employee?          @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  posDevice         PosDevice?         @relation(fields: [posDeviceId], references: [id], onDelete: SetNull)
   cashDrawerSession CashDrawerSession? @relation(fields: [cashDrawerSessionId], references: [id], onDelete: SetNull)
-  items            OrderItem[]
-  payments         Payment[]
-  promotionUsages  PromotionUsage[] // Track promotion usage per order
-  invoice          Invoice? // One-to-one relationship with invoice
-  deliveryOrder    DeliveryOrder?   @relation(fields: [deliveryOrderId], references: [id]) // One-to-one for delivery orders
-  deliveryOrderId  String?
+  items             OrderItem[]
+  payments          Payment[]
+  promotionUsages   PromotionUsage[] // Track promotion usage per order
+  invoice           Invoice? // One-to-one relationship with invoice
+  deliveryOrder     DeliveryOrder?     @relation(fields: [deliveryOrderId], references: [id]) // One-to-one for delivery orders
+  deliveryOrderId   String?
 
   @@index([storeId])
   @@index([customerId])
@@ -639,8 +639,8 @@ model ComboSelection {
   updatedAt   DateTime @updatedAt
 
   // Relations
-  orderItem              OrderItem              @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
-  comboSelectionItems    ComboSelectionItem[] // Detailed relational tracking
+  orderItem           OrderItem            @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  comboSelectionItems ComboSelectionItem[] // Detailed relational tracking
 
   @@index([orderItemId])
   @@map("combo_selections")
@@ -720,13 +720,13 @@ model Employee {
   isActive        Boolean   @default(true)
   hiredAt         DateTime?
   allowedStoreIds String[]  @default([]) // Empty array = access all stores, otherwise only listed stores
-  
+
   // PIN Authentication for POS
-  pin             String? // Hashed 4-6 digit PIN
-  pinSalt         String? // Salt for PIN hashing
-  pinAttempts     Int       @default(0) // Failed attempts counter
-  pinLockedUntil  DateTime? // Lock until this time after too many failed attempts
-  
+  pin            String? // Hashed 4-6 digit PIN
+  pinSalt        String? // Salt for PIN hashing
+  pinAttempts    Int       @default(0) // Failed attempts counter
+  pinLockedUntil DateTime? // Lock until this time after too many failed attempts
+
   // POS Permissions
   canProcessRefunds  Boolean  @default(false)
   canApplyDiscounts  Boolean  @default(true)
@@ -734,9 +734,9 @@ model Employee {
   canVoidOrders      Boolean  @default(false)
   canAccessReports   Boolean  @default(false)
   maxDiscountPercent Decimal? @db.Decimal(5, 2)
-  
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   roleRef                Role?                 @relation(fields: [roleId], references: [id], onDelete: Restrict)
   attendances            EmployeeAttendance[]
@@ -761,7 +761,7 @@ model Employee {
 
   // POS Relations
   cashDrawerSessions CashDrawerSession[]
-  sessions           EmployeeSession[] @relation("EmployeeSessions")
+  sessions           EmployeeSession[]   @relation("EmployeeSessions")
 
   @@index([roleId])
   @@map("employees")
@@ -1024,52 +1024,52 @@ model InventoryTransaction {
 }
 
 model PosDevice {
-  id          String  @id @default(cuid())
-  storeId     String
-  deviceName  String // e.g., "Counter 1", "Register A"
-  deviceCode  String  @unique // Unique code for device identification
-  deviceType  String? // e.g., "TABLET", "DESKTOP", "MOBILE", "KIOSK"
-  macAddress  String? // Physical device MAC address
-  ipAddress   String? // Current IP address
-  
+  id         String  @id @default(cuid())
+  storeId    String
+  deviceName String // e.g., "Counter 1", "Register A"
+  deviceCode String  @unique // Unique code for device identification
+  deviceType String? // e.g., "TABLET", "DESKTOP", "MOBILE", "KIOSK"
+  macAddress String? // Physical device MAC address
+  ipAddress  String? // Current IP address
+
   // API Authentication
-  apiKey     String  @unique // API key for device authentication
+  apiKey     String @unique // API key for device authentication
   apiKeyHash String // Hashed version for security
-  
+
   // Device Configuration
-  allowedUserIds             String[] // Array of employee/user IDs allowed to use this device
-  allowDiscounts             Boolean  @default(true)
-  maxDiscountPercent         Decimal? @db.Decimal(5, 2)
-  requireManagerForDiscount  Boolean  @default(false)
-  requireCustomerForOrders   Boolean  @default(false)
-  autoLogoutMinutes          Int      @default(30)
-  printReceiptAutomatically  Boolean  @default(true)
-  printKitchenTicket         Boolean  @default(false)
-  allowRefunds               Boolean  @default(true)
-  requireManagerForRefund    Boolean  @default(true)
-  allowCashDrawerOpen        Boolean  @default(true)
-  requireManagerForCashDrawer Boolean @default(true)
-  allowSuspendOrder          Boolean  @default(true)
-  allowTips                  Boolean  @default(true)
-  suggestedTipPercents       String? // JSON: [15, 18, 20]
-  enableOfflineMode          Boolean  @default(true)
-  syncIntervalMinutes        Int      @default(5)
-  
+  allowedUserIds              String[] // Array of employee/user IDs allowed to use this device
+  allowDiscounts              Boolean  @default(true)
+  maxDiscountPercent          Decimal? @db.Decimal(5, 2)
+  requireManagerForDiscount   Boolean  @default(false)
+  requireCustomerForOrders    Boolean  @default(false)
+  autoLogoutMinutes           Int      @default(30)
+  printReceiptAutomatically   Boolean  @default(true)
+  printKitchenTicket          Boolean  @default(false)
+  allowRefunds                Boolean  @default(true)
+  requireManagerForRefund     Boolean  @default(true)
+  allowCashDrawerOpen         Boolean  @default(true)
+  requireManagerForCashDrawer Boolean  @default(true)
+  allowSuspendOrder           Boolean  @default(true)
+  allowTips                   Boolean  @default(true)
+  suggestedTipPercents        String? // JSON: [15, 18, 20]
+  enableOfflineMode           Boolean  @default(true)
+  syncIntervalMinutes         Int      @default(5)
+
   // Legacy fields (kept for backward compatibility)
-  allowPayment Boolean @default(true) // Allow this device to process payments
-  allowRefund  Boolean @default(false) // Allow this device to process refunds
+  allowPayment  Boolean @default(true) // Allow this device to process payments
+  allowRefund   Boolean @default(false) // Allow this device to process refunds
   allowDiscount Boolean @default(true) // Allow this device to apply discounts
-  allowVoid    Boolean @default(false) // Allow this device to void orders
-  requirePin   Boolean @default(false) // Require PIN for authentication
-  pin          String? // Optional PIN for device access
-  
+  allowVoid     Boolean @default(false) // Allow this device to void orders
+  requirePin    Boolean @default(false) // Require PIN for authentication
+  pin           String? // Optional PIN for device access
+
   // Receipt Configuration
   receiptLogoUrl          String?
   receiptHeaderText       String?
   receiptFooterText       String?
   receiptShowTaxBreakdown Boolean @default(true)
   receiptShowEmployeeName Boolean @default(true)
-  
+
   // Hardware Configuration
   printerType           String? // THERMAL, INKJET, LASER
   printerConnectionType String? // USB, NETWORK, BLUETOOTH
@@ -1078,24 +1078,24 @@ model PosDevice {
   barcodeReaderEnabled  Boolean @default(true)
   cardReaderEnabled     Boolean @default(true)
   cardReaderType        String? // STRIPE_TERMINAL, SQUARE, CLOVER
-  
+
   // Status & Sync
   isActive        Boolean   @default(true)
   isOnline        Boolean   @default(false)
   lastSyncAt      DateTime?
   lastHeartbeatAt DateTime?
   lastActiveAt    DateTime? // Last time device was used
-  
+
   notes     String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  store              Store                   @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  store              Store                  @relation(fields: [storeId], references: [id], onDelete: Cascade)
   orders             Order[]
   cashDrawerSessions CashDrawerSession[]
-  sessions           EmployeeSession[]       @relation("DeviceSessions")
+  sessions           EmployeeSession[]      @relation("DeviceSessions")
   syncQueue          PosSyncQueue[]
-  instructions       PosDeviceInstruction[]  // Remote instructions for this device
+  instructions       PosDeviceInstruction[] // Remote instructions for this device
 
   @@index([storeId])
   @@index([deviceCode])
@@ -1107,29 +1107,29 @@ model PosDevice {
 }
 
 model PosDeviceInstruction {
-  id              String   @id @default(cuid())
-  deviceId        String
-  device          PosDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
-  
-  instructionType String   // "SYNC", "RESTART", "UPDATE_CONFIG", "CLOSE_SHIFT", "PRINT_REPORT", "CLEAR_CACHE", "SHOW_MESSAGE", etc.
-  priority        String   @default("NORMAL") // "LOW", "NORMAL", "HIGH", "CRITICAL"
-  status          String   @default("PENDING") // "PENDING", "ACKNOWLEDGED", "COMPLETED", "FAILED", "CANCELLED"
-  
-  payload         Json?    // Additional data for the instruction
-  
+  id       String    @id @default(cuid())
+  deviceId String
+  device   PosDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  instructionType String // "SYNC", "RESTART", "UPDATE_CONFIG", "CLOSE_SHIFT", "PRINT_REPORT", "CLEAR_CACHE", "SHOW_MESSAGE", etc.
+  priority        String @default("NORMAL") // "LOW", "NORMAL", "HIGH", "CRITICAL"
+  status          String @default("PENDING") // "PENDING", "ACKNOWLEDGED", "COMPLETED", "FAILED", "CANCELLED"
+
+  payload Json? // Additional data for the instruction
+
   // Tracking
-  createdBy       String?  // User who created the instruction
-  createdAt       DateTime @default(now())
-  acknowledgedAt  DateTime?
-  completedAt     DateTime?
-  failedAt        DateTime?
-  
-  result          Json?    // Result data from device execution
-  errorMessage    String?  // Error message if failed
-  
+  createdBy      String? // User who created the instruction
+  createdAt      DateTime  @default(now())
+  acknowledgedAt DateTime?
+  completedAt    DateTime?
+  failedAt       DateTime?
+
+  result       Json? // Result data from device execution
+  errorMessage String? // Error message if failed
+
   // Expiry
-  expiresAt       DateTime? // Instruction expires after this time
-  
+  expiresAt DateTime? // Instruction expires after this time
+
   @@index([deviceId, status])
   @@index([deviceId, createdAt])
   @@index([status, expiresAt])
@@ -2660,7 +2660,6 @@ enum OrderType {
   WHOLESALE // Wholesale/B2B order
 }
 
-
 enum CashDrawerActionType {
   OPEN_SHIFT // Opening shift with float
   CLOSE_SHIFT // Closing shift
@@ -3331,21 +3330,21 @@ model AuditLog {
 // ====================================
 
 model EmployeeSession {
-  id          String   @id @default(cuid())
+  id          String @id @default(cuid())
   employeeId  String
   posDeviceId String
-  token       String   @unique // Session token for authentication
-  
+  token       String @unique // Session token for authentication
+
   // Session details
   startedAt      DateTime  @default(now())
   endedAt        DateTime?
   lastActivityAt DateTime  @default(now())
   isActive       Boolean   @default(true)
-  
+
   // Context
   ipAddress String?
   userAgent String?
-  
+
   // Relations
   employee  Employee  @relation("EmployeeSessions", fields: [employeeId], references: [id], onDelete: Cascade)
   posDevice PosDevice @relation("DeviceSessions", fields: [posDeviceId], references: [id], onDelete: Cascade)

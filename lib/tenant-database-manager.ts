@@ -1,34 +1,24 @@
-import { PrismaClient } from '.prisma/client-main'
 import { PrismaClient as TenantPrismaClient } from '@prisma/client-tenant'
-import { PrismaPg } from '@prisma/adapter-pg'
-import { Pool } from 'pg'
+import fs from 'fs'
+import path from 'path'
+import { execSync } from 'child_process'
 
 // Cache for tenant database connections
-const tenantClients = new Map<string, TenantPrismaClient>()
-const tenantPools = new Map<string, Pool>()
+const tenantClients = new Map<string, any>()
 
 export class TenantDatabaseManager {
   /**
    * Get or create a Prisma client for a specific tenant database
+   * databaseUrl should be a sqlite URL like `file:./data/tenants/<name>.db`
    */
-  static getTenantClient(databaseUrl: string, tenantId: string): TenantPrismaClient {
-    // Check if we already have a client for this tenant
+  static getTenantClient(databaseUrl: string, tenantId: string): any {
     if (tenantClients.has(tenantId)) {
       return tenantClients.get(tenantId)!
     }
 
-    // Create connection pool for this tenant
-    const pool = new Pool({
-      connectionString: databaseUrl,
-    })
-    tenantPools.set(tenantId, pool)
-
-    // Create adapter
-    const adapter = new PrismaPg(pool)
-
-    // Create new client for this tenant
     const client = new TenantPrismaClient({
-      adapter,
+      // Prisma v7: override datasources at runtime
+      datasources: { db: { url: databaseUrl } },
       log: process.env.NODE_ENV === 'development' ? ['query', 'error', 'warn'] : ['error'],
     })
 
@@ -41,16 +31,13 @@ export class TenantDatabaseManager {
    */
   static async disconnectTenant(tenantId: string): Promise<void> {
     const client = tenantClients.get(tenantId)
-    const pool = tenantPools.get(tenantId)
-    
     if (client) {
-      await client.$disconnect()
+      try {
+        await client.$disconnect()
+      } catch (error) {
+        console.error('Error disconnecting tenant client:', error)
+      }
       tenantClients.delete(tenantId)
-    }
-    
-    if (pool) {
-      await pool.end()
-      tenantPools.delete(tenantId)
     }
   }
 
@@ -58,201 +45,76 @@ export class TenantDatabaseManager {
    * Disconnect all tenant clients
    */
   static async disconnectAll(): Promise<void> {
-    const disconnectPromises = Array.from(tenantClients.values()).map((client) =>
-      client.$disconnect()
-    )
-    const poolEndPromises = Array.from(tenantPools.values()).map((pool) =>
-      pool.end()
-    )
-    
-    await Promise.all([...disconnectPromises, ...poolEndPromises])
+    const disconnectPromises = Array.from(tenantClients.values()).map((client) => client.$disconnect())
+    await Promise.all(disconnectPromises)
     tenantClients.clear()
-    tenantPools.clear()
   }
 
   /**
-   * Create a new tenant database on a specific server
-   * @param masterDatabaseUrl - Connection URL to an existing database (usually 'postgres') on the target server
-   * @param databaseName - Name of the new tenant database to create
-   * @param serverId - Optional server identifier
-   * @returns Database connection info for the newly created tenant database
-   * 
-   * Note: PostgreSQL requires connecting to an existing database to create new databases.
-   * The masterDatabaseUrl should point to 'postgres' database, e.g.:
-   * postgresql://user:pass@host:5432/postgres
+   * Create a new tenant database as a sqlite file and push Prisma schema to it.
    */
   static async createTenantDatabase(
-    masterDatabaseUrl: string,
+    _masterDatabaseUrl: string, // ignored for sqlite
     databaseName: string,
-    serverId?: string // Optional: which server to create on
+    serverId?: string
   ): Promise<{ databaseUrl: string; serverId: string; host: string; port: number }> {
-    const pool = new Pool({ connectionString: masterDatabaseUrl })
+    const dataDir = path.resolve(process.cwd(), 'data', 'tenants')
+    fs.mkdirSync(dataDir, { recursive: true })
+    const filePath = path.join(dataDir, `${databaseName}.db`)
 
+    // Ensure file exists
     try {
-      // Check if database exists
-      const checkQuery = `SELECT 1 FROM pg_database WHERE datname = $1`
-      const checkResult = await pool.query(checkQuery, [databaseName])
+      fs.closeSync(fs.openSync(filePath, 'w'))
+    } catch (err) {
+      // ignore
+    }
 
-      if (checkResult.rows.length > 0) {
-        throw new Error(`Database ${databaseName} already exists`)
-      }
+    const databaseUrl = `file:${filePath}`
 
-      // Create the database
-      await pool.query(`CREATE DATABASE "${databaseName}"`)
+    // Push Prisma schema to the new sqlite file
+    try {
+      console.log(`🔄 Pushing tenant schema to ${databaseUrl}`)
+      execSync(
+        `npx prisma db push --schema=prisma/schema-tenant.prisma --url="${databaseUrl}"`,
+        { stdio: 'inherit' }
+      )
+    } catch (error) {
+      console.error('Failed to initialize tenant database with prisma db push:', error)
+      throw error
+    }
 
-      // Parse master URL and create tenant URL
-      const url = new URL(masterDatabaseUrl)
-      url.pathname = `/${databaseName}`
-      const tenantDatabaseUrl = url.toString()
-
-      return {
-        databaseUrl: tenantDatabaseUrl,
-        serverId: serverId || 'default',
-        host: url.hostname,
-        port: parseInt(url.port || '5432'),
-      }
-    } finally {
-      await pool.end()
+    return {
+      databaseUrl,
+      serverId: serverId || 'local',
+      host: 'localhost',
+      port: 0,
     }
   }
 
   /**
-   * Run migrations on tenant database using SQL CREATE TABLE statements
-   * This creates all tables based on schema-tenant.prisma
+   * Run prisma db push to migrate tenant database schema
    */
   static async migrateTenantDatabase(databaseUrl: string): Promise<void> {
-    const pool = new Pool({ connectionString: databaseUrl })
-    
     try {
-      console.log('🔄 Creating tenant database tables...')
-      
-      // Create ENUM types first
-      await pool.query(`
-        DO $$ BEGIN
-          CREATE TYPE "OrderStatus" AS ENUM ('PENDING', 'PROCESSING', 'COMPLETED', 'CANCELLED', 'REFUNDED');
-        EXCEPTION
-          WHEN duplicate_object THEN null;
-        END $$;
-      `)
-
-      await pool.query(`
-        DO $$ BEGIN
-          CREATE TYPE "PaymentStatus" AS ENUM ('PENDING', 'COMPLETED', 'FAILED', 'REFUNDED');
-        EXCEPTION
-          WHEN duplicate_object THEN null;
-        END $$;
-      `)
-
-      await pool.query(`
-        DO $$ BEGIN
-          CREATE TYPE "FulfillmentStatus" AS ENUM ('PENDING', 'PROCESSING', 'READY', 'COMPLETED', 'CANCELLED');
-        EXCEPTION
-          WHEN duplicate_object THEN null;
-        END $$;
-      `)
-
-      await pool.query(`
-        DO $$ BEGIN
-          CREATE TYPE "TaxType" AS ENUM ('INCLUDE', 'EXCLUDE');
-        EXCEPTION
-          WHEN duplicate_object THEN null;
-        END $$;
-      `)
-
-      await pool.query(`
-        DO $$ BEGIN
-          CREATE TYPE "CashRoundMethod" AS ENUM ('up', 'down', 'nearest');
-        EXCEPTION
-          WHEN duplicate_object THEN null;
-        END $$;
-      `)
-
-      await pool.query(`
-        DO $$ BEGIN
-          CREATE TYPE "InventoryTransactionType" AS ENUM ('IN', 'OUT');
-        EXCEPTION
-          WHEN duplicate_object THEN null;
-        END $$;
-      `)
-
-      await pool.query(`
-        DO $$ BEGIN
-          CREATE TYPE "AttendanceStatus" AS ENUM ('PRESENT', 'ABSENT', 'LATE', 'SICK_LEAVE', 'VACATION', 'PERSONAL_LEAVE', 'HALF_DAY', 'EMERGENCY');
-        EXCEPTION
-          WHEN duplicate_object THEN null;
-        END $$;
-      `)
-
-      await pool.query(`
-        DO $$ BEGIN
-          CREATE TYPE "OrderType" AS ENUM ('WALK_IN', 'TAKEAWAY', 'DELIVERY', 'DINE_IN', 'RESERVATION', 'WHOLESALE');
-        EXCEPTION
-          WHEN duplicate_object THEN null;
-        END $$;
-      `)
-
-      await pool.query(`
-        DO $$ BEGIN
-          CREATE TYPE "ProductType" AS ENUM ('SIMPLE', 'COMBO');
-        EXCEPTION
-          WHEN duplicate_object THEN null;
-        END $$;
-      `)
-
-      // Create payment_methods table
-      await pool.query(`
-        CREATE TABLE IF NOT EXISTS payment_methods (
-          id TEXT PRIMARY KEY,
-          name TEXT NOT NULL,
-          "isCash" BOOLEAN NOT NULL DEFAULT false,
-          "isCashRounded" BOOLEAN NOT NULL DEFAULT false,
-          "cashRoundPrecision" DECIMAL(3, 2) NOT NULL DEFAULT 0,
-          "cashRoundMethod" "CashRoundMethod" NOT NULL DEFAULT 'nearest',
-          "isVoucher" BOOLEAN NOT NULL DEFAULT false,
-          "isRounded" BOOLEAN NOT NULL DEFAULT false,
-          "isActive" BOOLEAN NOT NULL DEFAULT true,
-          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
-        )
-      `)
-
-      // Create stores table
-      await pool.query(`
-        CREATE TABLE IF NOT EXISTS stores (
-          id TEXT PRIMARY KEY,
-          name TEXT NOT NULL,
-          address TEXT,
-          city TEXT,
-          state TEXT,
-          "zipCode" TEXT,
-          country TEXT,
-          phone TEXT,
-          email TEXT,
-          "taxRate" DECIMAL(5, 2),
-          "isActive" BOOLEAN NOT NULL DEFAULT true,
-          "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-          "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
-        )
-      `)
-
-      // Create taxes table
-      await pool.query(`
-        CREATE TABLE IF NOT EXISTS taxes (
-          id TEXT PRIMARY KEY,
-          "storeId" TEXT NOT NULL,
-          name TEXT NOT NULL,
-          amount DECIMAL(5, 2) NOT NULL,
-          type "TaxType" NOT NULL,
+      console.log(`🔄 Applying tenant schema to ${databaseUrl}`)
+      execSync(`npx prisma db push --schema=prisma/schema-tenant.prisma --url="${databaseUrl}"`, {
+        stdio: 'inherit',
+      })
+    } catch (error) {
+      console.error('Failed to apply tenant schema:', error)
+      throw error
+    }
+  }
           "isActive" BOOLEAN NOT NULL DEFAULT true,
           "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "taxes_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "taxes_storeId_idx" ON taxes("storeId")
-      `)
+      `);
 
       // Create categories table
       await pool.query(`
@@ -268,11 +130,11 @@ export class TenantDatabaseManager {
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "categories_parentId_fkey" FOREIGN KEY ("parentId") REFERENCES categories(id) ON DELETE SET NULL
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "categories_parentId_idx" ON categories("parentId")
-      `)
+      `);
 
       // Create products table
       await pool.query(`
@@ -304,19 +166,19 @@ export class TenantDatabaseManager {
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "products_categoryId_fkey" FOREIGN KEY ("categoryId") REFERENCES categories(id) ON DELETE SET NULL
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "products_categoryId_idx" ON products("categoryId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "products_sku_idx" ON products(sku)
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "products_productType_idx" ON products("productType")
-      `)
+      `);
 
       // Create product_taxes table (many-to-many relationship between products and taxes)
       await pool.query(`
@@ -329,15 +191,15 @@ export class TenantDatabaseManager {
           CONSTRAINT "product_taxes_taxId_fkey" FOREIGN KEY ("taxId") REFERENCES taxes(id) ON DELETE CASCADE,
           CONSTRAINT "product_taxes_productId_taxId_key" UNIQUE ("productId", "taxId")
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "product_taxes_productId_idx" ON product_taxes("productId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "product_taxes_taxId_idx" ON product_taxes("taxId")
-      `)
+      `);
 
       // Create product_variants table
       await pool.query(`
@@ -352,11 +214,11 @@ export class TenantDatabaseManager {
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "product_variants_productId_fkey" FOREIGN KEY ("productId") REFERENCES products(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "product_variants_productId_idx" ON product_variants("productId")
-      `)
+      `);
 
       // Create product_variant_items table
       await pool.query(`
@@ -373,11 +235,11 @@ export class TenantDatabaseManager {
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "product_variant_items_variantId_fkey" FOREIGN KEY ("variantId") REFERENCES product_variants(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "product_variant_items_variantId_idx" ON product_variant_items("variantId")
-      `)
+      `);
 
       // Create variant_templates table (master variant templates like "Size", "Color")
       await pool.query(`
@@ -390,7 +252,7 @@ export class TenantDatabaseManager {
           "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
-      `)
+      `);
 
       // Create variant_options table (options for templates like "Small", "Red")
       await pool.query(`
@@ -404,11 +266,11 @@ export class TenantDatabaseManager {
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "variant_options_templateId_fkey" FOREIGN KEY ("templateId") REFERENCES variant_templates(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "variant_options_templateId_idx" ON variant_options("templateId")
-      `)
+      `);
 
       // Create product_variant_dimensions table
       await pool.query(`
@@ -424,15 +286,15 @@ export class TenantDatabaseManager {
           CONSTRAINT "product_variant_dimensions_templateId_fkey" FOREIGN KEY ("templateId") REFERENCES variant_templates(id) ON DELETE CASCADE,
           CONSTRAINT "product_variant_dimensions_productId_templateId_key" UNIQUE ("productId", "templateId")
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "product_variant_dimensions_productId_idx" ON product_variant_dimensions("productId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "product_variant_dimensions_templateId_idx" ON product_variant_dimensions("templateId")
-      `)
+      `);
 
       // Create product_variant_combinations table
       await pool.query(`
@@ -451,19 +313,19 @@ export class TenantDatabaseManager {
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "product_variant_combinations_productId_fkey" FOREIGN KEY ("productId") REFERENCES products(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "product_variant_combinations_productId_idx" ON product_variant_combinations("productId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "product_variant_combinations_sku_idx" ON product_variant_combinations(sku)
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "product_variant_combinations_barcode_idx" ON product_variant_combinations(barcode)
-      `)
+      `);
 
       // Create product_variant_combination_options table
       await pool.query(`
@@ -476,15 +338,15 @@ export class TenantDatabaseManager {
           CONSTRAINT "product_variant_combination_options_optionId_fkey" FOREIGN KEY ("optionId") REFERENCES variant_options(id) ON DELETE CASCADE,
           CONSTRAINT "product_variant_combination_options_combinationId_optionId_key" UNIQUE ("combinationId", "optionId")
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "product_variant_combination_options_combinationId_idx" ON product_variant_combination_options("combinationId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "product_variant_combination_options_optionId_idx" ON product_variant_combination_options("optionId")
-      `)
+      `);
 
       // Create product_store_prices table (store-specific pricing for products)
       await pool.query(`
@@ -503,19 +365,19 @@ export class TenantDatabaseManager {
           CONSTRAINT "product_store_prices_productId_fkey" FOREIGN KEY ("productId") REFERENCES products(id) ON DELETE CASCADE,
           CONSTRAINT "product_store_prices_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "product_store_prices_productId_idx" ON product_store_prices("productId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "product_store_prices_storeId_idx" ON product_store_prices("storeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "product_store_prices_isActive_idx" ON product_store_prices("isActive")
-      `)
+      `);
 
       // Create product_variant_store_prices table (store-specific pricing for product variants)
       await pool.query(`
@@ -534,19 +396,19 @@ export class TenantDatabaseManager {
           CONSTRAINT "product_variant_store_prices_variantCombinationId_fkey" FOREIGN KEY ("variantCombinationId") REFERENCES product_variant_combinations(id) ON DELETE CASCADE,
           CONSTRAINT "product_variant_store_prices_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "product_variant_store_prices_variantCombinationId_idx" ON product_variant_store_prices("variantCombinationId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "product_variant_store_prices_storeId_idx" ON product_variant_store_prices("storeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "product_variant_store_prices_isActive_idx" ON product_variant_store_prices("isActive")
-      `)
+      `);
 
       // Create product_combo_items table (junction table for combo products)
       await pool.query(`
@@ -574,27 +436,27 @@ export class TenantDatabaseManager {
           CONSTRAINT "product_combo_items_componentProductId_fkey" FOREIGN KEY ("componentProductId") REFERENCES products(id) ON DELETE CASCADE,
           CONSTRAINT "product_combo_items_variantCombinationId_fkey" FOREIGN KEY ("variantCombinationId") REFERENCES product_variant_combinations(id) ON DELETE SET NULL
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "product_combo_items_comboProductId_idx" ON product_combo_items("comboProductId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "product_combo_items_componentProductId_idx" ON product_combo_items("componentProductId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "product_combo_items_groupId_idx" ON product_combo_items("groupId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "product_combo_items_isAvailable_idx" ON product_combo_items("isAvailable")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "product_combo_items_displayOrder_idx" ON product_combo_items("displayOrder")
-      `)
+      `);
 
       // Create combo_selections table (customer selections when ordering combos)
       await pool.query(`
@@ -606,11 +468,11 @@ export class TenantDatabaseManager {
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "combo_selections_orderItemId_fkey" FOREIGN KEY ("orderItemId") REFERENCES order_items(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "combo_selections_orderItemId_idx" ON combo_selections("orderItemId")
-      `)
+      `);
 
       // Create combo_selection_items table (individual selected items)
       await pool.query(`
@@ -627,23 +489,23 @@ export class TenantDatabaseManager {
           CONSTRAINT "combo_selection_items_productId_fkey" FOREIGN KEY ("productId") REFERENCES products(id) ON DELETE RESTRICT,
           CONSTRAINT "combo_selection_items_variantCombinationId_fkey" FOREIGN KEY ("variantCombinationId") REFERENCES product_variant_combinations(id) ON DELETE SET NULL
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "combo_selection_items_comboSelectionId_idx" ON combo_selection_items("comboSelectionId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "combo_selection_items_productId_idx" ON combo_selection_items("productId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "combo_selection_items_groupId_idx" ON combo_selection_items("groupId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "combo_selection_items_variantCombinationId_idx" ON combo_selection_items("variantCombinationId")
-      `)
+      `);
 
       // Create customers table
       await pool.query(`
@@ -674,7 +536,7 @@ export class TenantDatabaseManager {
           "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
-      `)
+      `);
 
       // ====================================
       // ROLE-BASED ACCESS CONTROL TABLES
@@ -691,7 +553,7 @@ export class TenantDatabaseManager {
           "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
-      `)
+      `);
 
       // Create modules table
       await pool.query(`
@@ -706,7 +568,7 @@ export class TenantDatabaseManager {
           "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
-      `)
+      `);
 
       // Create role_modules junction table
       await pool.query(`
@@ -723,21 +585,21 @@ export class TenantDatabaseManager {
           CONSTRAINT "role_modules_roleId_fkey" FOREIGN KEY ("roleId") REFERENCES roles(id) ON DELETE CASCADE,
           CONSTRAINT "role_modules_moduleId_fkey" FOREIGN KEY ("moduleId") REFERENCES modules(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       // Add unique constraint for role-module combination
       await pool.query(`
         CREATE UNIQUE INDEX IF NOT EXISTS "role_modules_roleId_moduleId_key" ON role_modules("roleId", "moduleId")
-      `)
+      `);
 
       // Add indexes for better performance
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "role_modules_roleId_idx" ON role_modules("roleId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "role_modules_moduleId_idx" ON role_modules("moduleId")
-      `)
+      `);
 
       // Create employees table (before orders - required for foreign key)
       // Note: roleId foreign key constraint will be added later after RBAC data is seeded
@@ -768,7 +630,7 @@ export class TenantDatabaseManager {
           "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
-      `)
+      `);
 
       // Note: Index for roleId will be created after ALTER TABLE statements
 
@@ -829,31 +691,31 @@ export class TenantDatabaseManager {
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "pos_devices_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "pos_devices_storeId_idx" ON pos_devices("storeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "pos_devices_deviceCode_idx" ON pos_devices("deviceCode")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "pos_devices_apiKey_idx" ON pos_devices("apiKey")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "pos_devices_isActive_idx" ON pos_devices("isActive")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "pos_devices_isOnline_idx" ON pos_devices("isOnline")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "pos_devices_lastSyncAt_idx" ON pos_devices("lastSyncAt")
-      `)
+      `);
 
       // Create pos_device_instructions table (remote device management)
       await pool.query(`
@@ -874,19 +736,19 @@ export class TenantDatabaseManager {
           "expiresAt" TIMESTAMP(3),
           CONSTRAINT "pos_device_instructions_deviceId_fkey" FOREIGN KEY ("deviceId") REFERENCES pos_devices(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "pos_device_instructions_deviceId_status_idx" ON pos_device_instructions("deviceId", status)
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "pos_device_instructions_deviceId_createdAt_idx" ON pos_device_instructions("deviceId", "createdAt")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "pos_device_instructions_status_expiresAt_idx" ON pos_device_instructions(status, "expiresAt")
-      `)
+      `);
 
       // Create orders table
       await pool.query(`
@@ -928,47 +790,47 @@ export class TenantDatabaseManager {
           CONSTRAINT "orders_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES employees(id) ON DELETE SET NULL,
           CONSTRAINT "orders_posDeviceId_fkey" FOREIGN KEY ("posDeviceId") REFERENCES pos_devices(id) ON DELETE SET NULL
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "orders_storeId_idx" ON orders("storeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "orders_customerId_idx" ON orders("customerId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "orders_employeeId_idx" ON orders("employeeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "orders_posDeviceId_idx" ON orders("posDeviceId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "orders_cashDrawerSessionId_idx" ON orders("cashDrawerSessionId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "orders_orderNumber_idx" ON orders("orderNumber")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "orders_orderType_idx" ON orders("orderType")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "orders_isSuspended_idx" ON orders("isSuspended")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "orders_createdAt_idx" ON orders("createdAt")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "orders_originalOrderId_idx" ON orders("originalOrderId")
-      `)
+      `);
 
       // Create order_items table
       await pool.query(`
@@ -994,19 +856,19 @@ export class TenantDatabaseManager {
           CONSTRAINT "order_items_productId_fkey" FOREIGN KEY ("productId") REFERENCES products(id) ON DELETE RESTRICT,
           CONSTRAINT "order_items_variantCombinationId_fkey" FOREIGN KEY ("variantCombinationId") REFERENCES product_variant_combinations(id) ON DELETE SET NULL
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "order_items_orderId_idx" ON order_items("orderId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "order_items_productId_idx" ON order_items("productId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "order_items_variantCombinationId_idx" ON order_items("variantCombinationId")
-      `)
+      `);
 
       // Create payments table
       await pool.query(`
@@ -1023,15 +885,15 @@ export class TenantDatabaseManager {
           CONSTRAINT "payments_orderId_fkey" FOREIGN KEY ("orderId") REFERENCES orders(id) ON DELETE CASCADE,
           CONSTRAINT "payments_paymentMethodId_fkey" FOREIGN KEY ("paymentMethodId") REFERENCES payment_methods(id) ON DELETE RESTRICT
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "payments_orderId_idx" ON payments("orderId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "payments_paymentMethodId_idx" ON payments("paymentMethodId")
-      `)
+      `);
 
       // Create inventory table
       await pool.query(`
@@ -1047,17 +909,15 @@ export class TenantDatabaseManager {
           CONSTRAINT "inventory_productId_fkey" FOREIGN KEY ("productId") REFERENCES products(id) ON DELETE CASCADE,
           CONSTRAINT "inventory_storeId_productId_key" UNIQUE ("storeId", "productId")
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "inventory_storeId_idx" ON inventory("storeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "inventory_productId_idx" ON inventory("productId")
-      `)
-
-
+      `);
 
       // Create inventory_transactions table
       await pool.query(`
@@ -1080,27 +940,27 @@ export class TenantDatabaseManager {
           CONSTRAINT "inventory_transactions_variantCombinationId_fkey" FOREIGN KEY ("variantCombinationId") REFERENCES product_variant_combinations(id) ON DELETE CASCADE,
           CONSTRAINT "inventory_transactions_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "inventory_transactions_productId_idx" ON inventory_transactions("productId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "inventory_transactions_variantCombinationId_idx" ON inventory_transactions("variantCombinationId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "inventory_transactions_storeId_idx" ON inventory_transactions("storeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "inventory_transactions_type_idx" ON inventory_transactions(type)
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "inventory_transactions_createdAt_idx" ON inventory_transactions("createdAt")
-      `)
+      `);
 
       // Create employee_attendances table
       await pool.query(`
@@ -1119,31 +979,31 @@ export class TenantDatabaseManager {
           CONSTRAINT "employee_attendances_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES employees(id) ON DELETE CASCADE,
           CONSTRAINT "employee_attendances_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE SET NULL
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "employee_attendances_employeeId_idx" ON employee_attendances("employeeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "employee_attendances_storeId_idx" ON employee_attendances("storeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "employee_attendances_clockIn_idx" ON employee_attendances("clockIn")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "employee_attendances_status_idx" ON employee_attendances(status)
-      `)
+      `);
 
       // ============================================
       // ALTER TABLE statements for existing databases
       // Add new columns that were added after initial migration
       // ============================================
-      
-      console.log('🔄 Adding new columns to existing tables...')
-      
+
+      console.log("🔄 Adding new columns to existing tables...");
+
       // Add refund-related columns to orders table
       await pool.query(`
         DO $$ BEGIN
@@ -1163,13 +1023,13 @@ export class TenantDatabaseManager {
             ALTER TABLE orders ADD COLUMN "originalOrderId" TEXT;
           END IF;
         END $$;
-      `)
-      
+      `);
+
       // Create index for originalOrderId if it doesn't exist
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "orders_originalOrderId_idx" ON orders("originalOrderId")
-      `)
-      
+      `);
+
       // Add refundedQty column to order_items table
       await pool.query(`
         DO $$ BEGIN
@@ -1180,8 +1040,8 @@ export class TenantDatabaseManager {
             ALTER TABLE order_items ADD COLUMN "refundedQty" INTEGER NOT NULL DEFAULT 0;
           END IF;
         END $$;
-      `)
-      
+      `);
+
       // Add variantCombinationId column to order_items table
       await pool.query(`
         DO $$ BEGIN
@@ -1194,13 +1054,13 @@ export class TenantDatabaseManager {
               FOREIGN KEY ("variantCombinationId") REFERENCES product_variant_combinations(id) ON DELETE SET NULL;
           END IF;
         END $$;
-      `)
-      
+      `);
+
       // Create index for variantCombinationId in order_items if it doesn't exist
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "order_items_variantCombinationId_idx" ON order_items("variantCombinationId")
-      `)
-      
+      `);
+
       // Add variantCombinationId column to inventory_transactions table
       await pool.query(`
         DO $$ BEGIN
@@ -1213,12 +1073,12 @@ export class TenantDatabaseManager {
               FOREIGN KEY ("variantCombinationId") REFERENCES product_variant_combinations(id) ON DELETE CASCADE;
           END IF;
         END $$;
-      `)
-      
+      `);
+
       // Create index for variantCombinationId in inventory_transactions if it doesn't exist
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "inventory_transactions_variantCombinationId_idx" ON inventory_transactions("variantCombinationId")
-      `)
+      `);
 
       // Note: purchaseOrderItemId migration for inventory_transactions will run AFTER purchase_order_items table is created
 
@@ -1233,12 +1093,12 @@ export class TenantDatabaseManager {
             ALTER TABLE employees ADD COLUMN "roleId" TEXT;
           END IF;
         END $$;
-      `)
-      
+      `);
+
       // Create index for roleId in employees if it doesn't exist
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "employees_roleId_idx" ON employees("roleId")
-      `)
+      `);
 
       // Add allowedStoreIds column to employees table if it doesn't exist
       await pool.query(`
@@ -1250,7 +1110,7 @@ export class TenantDatabaseManager {
             ALTER TABLE employees ADD COLUMN "allowedStoreIds" TEXT[] DEFAULT '{}';
           END IF;
         END $$;
-      `)
+      `);
 
       // Add PIN authentication columns to employees table if they don't exist
       await pool.query(`
@@ -1283,7 +1143,7 @@ export class TenantDatabaseManager {
             ALTER TABLE employees ADD COLUMN "pinLockedUntil" TIMESTAMP(3);
           END IF;
         END $$;
-      `)
+      `);
 
       // Add POS permission columns to employees table if they don't exist
       await pool.query(`
@@ -1330,7 +1190,7 @@ export class TenantDatabaseManager {
             ALTER TABLE employees ADD COLUMN "maxDiscountPercent" DECIMAL(5, 2);
           END IF;
         END $$;
-      `)
+      `);
 
       // Add new columns to customers table if they don't exist
       await pool.query(`
@@ -1391,16 +1251,16 @@ export class TenantDatabaseManager {
             ALTER TABLE customers ADD COLUMN birthday TIMESTAMP(3);
           END IF;
         END $$;
-      `)
+      `);
 
       // Create indexes for customer columns if they don't exist
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "customers_loyaltyTierId_idx" ON customers("loyaltyTierId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "customers_customerType_idx" ON customers("customerType")
-      `)
+      `);
 
       // Add new columns to pos_devices table if they don't exist
       await pool.query(`
@@ -1636,20 +1496,20 @@ export class TenantDatabaseManager {
             ALTER TABLE pos_devices ADD COLUMN "lastHeartbeatAt" TIMESTAMP(3);
           END IF;
         END $$;
-      `)
+      `);
 
       // Create indexes for pos_devices columns if they don't exist
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "pos_devices_apiKey_idx" ON pos_devices("apiKey")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "pos_devices_isOnline_idx" ON pos_devices("isOnline")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "pos_devices_lastSyncAt_idx" ON pos_devices("lastSyncAt")
-      `)
+      `);
 
       // Create promotions table
       await pool.query(`
@@ -1674,23 +1534,23 @@ export class TenantDatabaseManager {
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "promotions_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "promotions_storeId_idx" ON promotions("storeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "promotions_promotionType_idx" ON promotions("promotionType")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "promotions_startDate_endDate_idx" ON promotions("startDate", "endDate")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "promotions_isActive_idx" ON promotions("isActive")
-      `)
+      `);
 
       // Create promotion_products table
       await pool.query(`
@@ -1705,19 +1565,19 @@ export class TenantDatabaseManager {
           CONSTRAINT "promotion_products_promotionId_fkey" FOREIGN KEY ("promotionId") REFERENCES promotions(id) ON DELETE CASCADE,
           CONSTRAINT "promotion_products_productId_fkey" FOREIGN KEY ("productId") REFERENCES products(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE UNIQUE INDEX IF NOT EXISTS "promotion_products_promotionId_productId_key" ON promotion_products("promotionId", "productId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "promotion_products_promotionId_idx" ON promotion_products("promotionId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "promotion_products_productId_idx" ON promotion_products("productId")
-      `)
+      `);
 
       // Create promotion_categories table
       await pool.query(`
@@ -1729,19 +1589,19 @@ export class TenantDatabaseManager {
           CONSTRAINT "promotion_categories_promotionId_fkey" FOREIGN KEY ("promotionId") REFERENCES promotions(id) ON DELETE CASCADE,
           CONSTRAINT "promotion_categories_categoryId_fkey" FOREIGN KEY ("categoryId") REFERENCES categories(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE UNIQUE INDEX IF NOT EXISTS "promotion_categories_promotionId_categoryId_key" ON promotion_categories("promotionId", "categoryId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "promotion_categories_promotionId_idx" ON promotion_categories("promotionId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "promotion_categories_categoryId_idx" ON promotion_categories("categoryId")
-      `)
+      `);
 
       // Create promotion_usages table
       await pool.query(`
@@ -1756,23 +1616,23 @@ export class TenantDatabaseManager {
           CONSTRAINT "promotion_usages_orderId_fkey" FOREIGN KEY ("orderId") REFERENCES orders(id) ON DELETE SET NULL,
           CONSTRAINT "promotion_usages_customerId_fkey" FOREIGN KEY ("customerId") REFERENCES customers(id) ON DELETE SET NULL
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "promotion_usages_promotionId_idx" ON promotion_usages("promotionId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "promotion_usages_orderId_idx" ON promotion_usages("orderId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "promotion_usages_customerId_idx" ON promotion_usages("customerId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "promotion_usages_usedAt_idx" ON promotion_usages("usedAt")
-      `)
+      `);
 
       // Create promotion_conditions table (for Buy X Get Y promotions)
       await pool.query(`
@@ -1791,23 +1651,23 @@ export class TenantDatabaseManager {
           CONSTRAINT "promotion_conditions_productXId_fkey" FOREIGN KEY ("productXId") REFERENCES products(id) ON DELETE SET NULL,
           CONSTRAINT "promotion_conditions_productYId_fkey" FOREIGN KEY ("productYId") REFERENCES products(id) ON DELETE SET NULL
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "promotion_conditions_promotionId_idx" ON promotion_conditions("promotionId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "promotion_conditions_productXId_idx" ON promotion_conditions("productXId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "promotion_conditions_productYId_idx" ON promotion_conditions("productYId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "promotion_conditions_isActive_idx" ON promotion_conditions("isActive")
-      `)
+      `);
 
       // Create promotion_quantity_discounts table
       await pool.query(`
@@ -1821,19 +1681,19 @@ export class TenantDatabaseManager {
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "promotion_quantity_discounts_promotionId_fkey" FOREIGN KEY ("promotionId") REFERENCES promotions(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "promotion_quantity_discounts_promotionId_idx" ON promotion_quantity_discounts("promotionId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "promotion_quantity_discounts_quantity_idx" ON promotion_quantity_discounts(quantity)
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "promotion_quantity_discounts_isActive_idx" ON promotion_quantity_discounts("isActive")
-      `)
+      `);
 
       // Create promotion_quantity_discount_amounts table
       await pool.query(`
@@ -1847,19 +1707,19 @@ export class TenantDatabaseManager {
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "promotion_quantity_discount_amounts_promotionId_fkey" FOREIGN KEY ("promotionId") REFERENCES promotions(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "promotion_quantity_discount_amounts_promotionId_idx" ON promotion_quantity_discount_amounts("promotionId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "promotion_quantity_discount_amounts_quantity_idx" ON promotion_quantity_discount_amounts(quantity)
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "promotion_quantity_discount_amounts_isActive_idx" ON promotion_quantity_discount_amounts("isActive")
-      `)
+      `);
 
       // Create partial_quantity_fixed_prices table
       await pool.query(`
@@ -1875,19 +1735,19 @@ export class TenantDatabaseManager {
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "partial_quantity_fixed_prices_promotionId_fkey" FOREIGN KEY ("promotionId") REFERENCES promotions(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "partial_quantity_fixed_prices_promotionId_idx" ON partial_quantity_fixed_prices("promotionId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "partial_quantity_fixed_prices_quantity_idx" ON partial_quantity_fixed_prices(quantity)
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "partial_quantity_fixed_prices_isActive_idx" ON partial_quantity_fixed_prices("isActive")
-      `)
+      `);
 
       // Create partial_quantity_fixed_price_products table (many-to-many relationship)
       await pool.query(`
@@ -1899,25 +1759,25 @@ export class TenantDatabaseManager {
           CONSTRAINT "partial_quantity_fixed_price_products_partialQuantityFixedPriceId_fkey" FOREIGN KEY ("partialQuantityFixedPriceId") REFERENCES partial_quantity_fixed_prices(id) ON DELETE CASCADE,
           CONSTRAINT "partial_quantity_fixed_price_products_productId_fkey" FOREIGN KEY ("productId") REFERENCES products(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE UNIQUE INDEX IF NOT EXISTS "partial_quantity_fixed_price_products_partialQuantityFixedPriceId_productId_key" ON partial_quantity_fixed_price_products("partialQuantityFixedPriceId", "productId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "partial_quantity_fixed_price_products_partialQuantityFixedPriceId_idx" ON partial_quantity_fixed_price_products("partialQuantityFixedPriceId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "partial_quantity_fixed_price_products_productId_idx" ON partial_quantity_fixed_price_products("productId")
-      `)
+      `);
 
       // ====================================
       // INVOICE SYSTEM TABLES
       // ====================================
 
-      console.log('🔄 Creating invoice system tables...')
+      console.log("🔄 Creating invoice system tables...");
 
       // Create Invoice Status enum
       await pool.query(`
@@ -1935,7 +1795,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       // Create Invoice Payment Status enum
       await pool.query(`
@@ -1950,7 +1810,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       // Create invoices table
       await pool.query(`
@@ -2003,39 +1863,39 @@ export class TenantDatabaseManager {
           CONSTRAINT "invoices_customerId_fkey" FOREIGN KEY ("customerId") REFERENCES customers(id) ON DELETE SET NULL,
           CONSTRAINT "invoices_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE RESTRICT
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "invoices_invoiceNumber_idx" ON invoices("invoiceNumber")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "invoices_orderId_idx" ON invoices("orderId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "invoices_customerId_idx" ON invoices("customerId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "invoices_storeId_idx" ON invoices("storeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "invoices_status_idx" ON invoices(status)
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "invoices_paymentStatus_idx" ON invoices("paymentStatus")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "invoices_invoiceDate_idx" ON invoices("invoiceDate")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "invoices_dueDate_idx" ON invoices("dueDate")
-      `)
+      `);
 
       // Create invoice_items table
       await pool.query(`
@@ -2059,19 +1919,19 @@ export class TenantDatabaseManager {
           CONSTRAINT "invoice_items_productId_fkey" FOREIGN KEY ("productId") REFERENCES products(id) ON DELETE SET NULL,
           CONSTRAINT "invoice_items_variantCombinationId_fkey" FOREIGN KEY ("variantCombinationId") REFERENCES product_variant_combinations(id) ON DELETE SET NULL
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "invoice_items_invoiceId_idx" ON invoice_items("invoiceId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "invoice_items_productId_idx" ON invoice_items("productId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "invoice_items_variantCombinationId_idx" ON invoice_items("variantCombinationId")
-      `)
+      `);
 
       // Create invoice_payments table
       await pool.query(`
@@ -2092,31 +1952,31 @@ export class TenantDatabaseManager {
           CONSTRAINT "invoice_payments_invoiceId_fkey" FOREIGN KEY ("invoiceId") REFERENCES invoices(id) ON DELETE CASCADE,
           CONSTRAINT "invoice_payments_paymentMethodId_fkey" FOREIGN KEY ("paymentMethodId") REFERENCES payment_methods(id) ON DELETE SET NULL
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "invoice_payments_invoiceId_idx" ON invoice_payments("invoiceId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "invoice_payments_paymentMethodId_idx" ON invoice_payments("paymentMethodId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "invoice_payments_paymentDate_idx" ON invoice_payments("paymentDate")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "invoice_payments_status_idx" ON invoice_payments(status)
-      `)
+      `);
 
-      console.log('✅ Invoice system tables created successfully')
+      console.log("✅ Invoice system tables created successfully");
 
       // ====================================
       // INVOICE ITEM TAX TABLES
       // ====================================
 
-      console.log('🔄 Creating invoice item tax tables...')
+      console.log("🔄 Creating invoice item tax tables...");
 
       // Create invoice_item_taxes table
       await pool.query(`
@@ -2132,23 +1992,23 @@ export class TenantDatabaseManager {
           CONSTRAINT "invoice_item_taxes_invoiceItemId_fkey" FOREIGN KEY ("invoiceItemId") REFERENCES invoice_items(id) ON DELETE CASCADE,
           CONSTRAINT "invoice_item_taxes_taxId_fkey" FOREIGN KEY ("taxId") REFERENCES taxes(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "invoice_item_taxes_invoiceItemId_idx" ON invoice_item_taxes("invoiceItemId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "invoice_item_taxes_taxId_idx" ON invoice_item_taxes("taxId")
-      `)
+      `);
 
-      console.log('✅ Invoice item tax tables created successfully')
+      console.log("✅ Invoice item tax tables created successfully");
 
       // ====================================
       // SUPPLIER & PURCHASE MANAGEMENT TABLES
       // ====================================
 
-      console.log('🔄 Creating supplier and purchase management tables...')
+      console.log("🔄 Creating supplier and purchase management tables...");
 
       // Create Bill Status enum
       await pool.query(`
@@ -2165,7 +2025,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       // Create Bill Payment Status enum
       await pool.query(`
@@ -2179,7 +2039,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       // Create Purchase Order Status enum
       await pool.query(`
@@ -2196,7 +2056,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       // Create Sales Order Status enum
       await pool.query(`
@@ -2214,7 +2074,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       // ========================================
       // APPOINTMENT SYSTEM ENUMS
@@ -2233,7 +2093,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       // Create AppointmentStatus enum
       await pool.query(`
@@ -2254,7 +2114,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       // Create AppointmentPaymentStatus enum
       await pool.query(`
@@ -2269,13 +2129,13 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       // ====================================
       // POS ENHANCEMENT ENUMS
       // ====================================
 
-      console.log('🔄 Creating POS enhancement ENUMs...')
+      console.log("🔄 Creating POS enhancement ENUMs...");
 
       // Create Project Management Enums
       await pool.query(`
@@ -2291,7 +2151,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       await pool.query(`
         DO $$ BEGIN
@@ -2304,7 +2164,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       await pool.query(`
         DO $$ BEGIN
@@ -2317,7 +2177,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       await pool.query(`
         DO $$ BEGIN
@@ -2332,7 +2192,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       await pool.query(`
         DO $$ BEGIN
@@ -2345,7 +2205,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       await pool.query(`
         DO $$ BEGIN
@@ -2359,7 +2219,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       await pool.query(`
         DO $$ BEGIN
@@ -2375,7 +2235,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       await pool.query(`
         DO $$ BEGIN
@@ -2389,7 +2249,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       await pool.query(`
         DO $$ BEGIN
@@ -2403,7 +2263,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       await pool.query(`
         DO $$ BEGIN
@@ -2417,7 +2277,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       await pool.query(`
         DO $$ BEGIN
@@ -2431,7 +2291,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       await pool.query(`
         DO $$ BEGIN
@@ -2447,7 +2307,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       await pool.query(`
         DO $$ BEGIN
@@ -2461,7 +2321,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       await pool.query(`
         DO $$ BEGIN
@@ -2474,9 +2334,9 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
-      console.log('✅ POS enhancement ENUMs created successfully')
+      console.log("✅ POS enhancement ENUMs created successfully");
 
       // Create suppliers table
       await pool.query(`
@@ -2499,7 +2359,7 @@ export class TenantDatabaseManager {
           "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
-      `)
+      `);
 
       // Create bills table
       await pool.query(`
@@ -2526,30 +2386,30 @@ export class TenantDatabaseManager {
           CONSTRAINT "bills_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE,
           CONSTRAINT "bills_billNumber_storeId_key" UNIQUE ("billNumber", "storeId")
         )
-      `)
+      `);
 
       // Add unique constraint for bills (skip if already exists - these databases were migrated already)
       // Constraint created as part of initial table creation
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "bills_supplierId_idx" ON bills("supplierId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "bills_storeId_idx" ON bills("storeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "bills_billDate_idx" ON bills("billDate")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "bills_status_idx" ON bills(status)
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "bills_paymentStatus_idx" ON bills("paymentStatus")
-      `)
+      `);
 
       // Create bill_items table
       await pool.query(`
@@ -2568,15 +2428,15 @@ export class TenantDatabaseManager {
           CONSTRAINT "bill_items_billId_fkey" FOREIGN KEY ("billId") REFERENCES bills(id) ON DELETE CASCADE,
           CONSTRAINT "bill_items_productId_fkey" FOREIGN KEY ("productId") REFERENCES products(id) ON DELETE SET NULL
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "bill_items_billId_idx" ON bill_items("billId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "bill_items_productId_idx" ON bill_items("productId")
-      `)
+      `);
 
       // Create bill_item_taxes table
       await pool.query(`
@@ -2592,15 +2452,15 @@ export class TenantDatabaseManager {
           CONSTRAINT "bill_item_taxes_billItemId_fkey" FOREIGN KEY ("billItemId") REFERENCES bill_items(id) ON DELETE CASCADE,
           CONSTRAINT "bill_item_taxes_taxId_fkey" FOREIGN KEY ("taxId") REFERENCES taxes(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "bill_item_taxes_billItemId_idx" ON bill_item_taxes("billItemId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "bill_item_taxes_taxId_idx" ON bill_item_taxes("taxId")
-      `)
+      `);
 
       // Create bill_payments table
       await pool.query(`
@@ -2620,23 +2480,23 @@ export class TenantDatabaseManager {
           CONSTRAINT "bill_payments_billId_fkey" FOREIGN KEY ("billId") REFERENCES bills(id) ON DELETE CASCADE,
           CONSTRAINT "bill_payments_paymentMethodId_fkey" FOREIGN KEY ("paymentMethodId") REFERENCES payment_methods(id) ON DELETE SET NULL
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "bill_payments_billId_idx" ON bill_payments("billId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "bill_payments_paymentMethodId_idx" ON bill_payments("paymentMethodId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "bill_payments_paymentDate_idx" ON bill_payments("paymentDate")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "bill_payments_status_idx" ON bill_payments(status)
-      `)
+      `);
 
       // Create purchase_orders table
       await pool.query(`
@@ -2663,26 +2523,26 @@ export class TenantDatabaseManager {
           CONSTRAINT "purchase_orders_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE,
           CONSTRAINT "purchase_orders_poNumber_storeId_key" UNIQUE ("poNumber", "storeId")
         )
-      `)
+      `);
 
       // Add unique constraint for purchase_orders (skip if already exists - these databases were migrated already)
       // Constraint created as part of initial table creation
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "purchase_orders_supplierId_idx" ON purchase_orders("supplierId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "purchase_orders_storeId_idx" ON purchase_orders("storeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "purchase_orders_orderDate_idx" ON purchase_orders("orderDate")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "purchase_orders_status_idx" ON purchase_orders(status)
-      `)
+      `);
 
       // Create purchase_order_items table
       await pool.query(`
@@ -2704,19 +2564,19 @@ export class TenantDatabaseManager {
           CONSTRAINT "purchase_order_items_productId_fkey" FOREIGN KEY ("productId") REFERENCES products(id) ON DELETE SET NULL,
           CONSTRAINT "purchase_order_items_variantCombinationId_fkey" FOREIGN KEY ("variantCombinationId") REFERENCES product_variant_combinations(id) ON DELETE SET NULL
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "purchase_order_items_purchaseOrderId_idx" ON purchase_order_items("purchaseOrderId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "purchase_order_items_productId_idx" ON purchase_order_items("productId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "purchase_order_items_variantCombinationId_idx" ON purchase_order_items("variantCombinationId")
-      `)
+      `);
 
       // Create purchase_order_item_taxes table
       await pool.query(`
@@ -2732,23 +2592,23 @@ export class TenantDatabaseManager {
           CONSTRAINT "purchase_order_item_taxes_poItemId_fkey" FOREIGN KEY ("poItemId") REFERENCES purchase_order_items(id) ON DELETE CASCADE,
           CONSTRAINT "purchase_order_item_taxes_taxId_fkey" FOREIGN KEY ("taxId") REFERENCES taxes(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "purchase_order_item_taxes_poItemId_idx" ON purchase_order_item_taxes("poItemId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "purchase_order_item_taxes_taxId_idx" ON purchase_order_item_taxes("taxId")
-      `)
+      `);
 
-      console.log('✅ Supplier and purchase management tables created successfully')
+      console.log("✅ Supplier and purchase management tables created successfully");
 
       // ====================================
       // SALES ORDER MANAGEMENT
       // ====================================
-      
-      console.log('🔄 Creating sales order management tables...')
+
+      console.log("🔄 Creating sales order management tables...");
 
       // Create sales_orders table
       await pool.query(`
@@ -2777,27 +2637,27 @@ export class TenantDatabaseManager {
           CONSTRAINT "sales_orders_invoiceId_fkey" FOREIGN KEY ("invoiceId") REFERENCES invoices(id) ON DELETE SET NULL,
           CONSTRAINT "sales_orders_soNumber_storeId_key" UNIQUE ("soNumber", "storeId")
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "sales_orders_customerId_idx" ON sales_orders("customerId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "sales_orders_storeId_idx" ON sales_orders("storeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "sales_orders_orderDate_idx" ON sales_orders("orderDate")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "sales_orders_status_idx" ON sales_orders(status)
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "sales_orders_invoiceId_idx" ON sales_orders("invoiceId")
-      `)
+      `);
 
       // Create sales_order_items table
       await pool.query(`
@@ -2819,19 +2679,19 @@ export class TenantDatabaseManager {
           CONSTRAINT "sales_order_items_productId_fkey" FOREIGN KEY ("productId") REFERENCES products(id) ON DELETE SET NULL,
           CONSTRAINT "sales_order_items_variantCombinationId_fkey" FOREIGN KEY ("variantCombinationId") REFERENCES product_variant_combinations(id) ON DELETE SET NULL
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "sales_order_items_salesOrderId_idx" ON sales_order_items("salesOrderId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "sales_order_items_productId_idx" ON sales_order_items("productId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "sales_order_items_variantCombinationId_idx" ON sales_order_items("variantCombinationId")
-      `)
+      `);
 
       // Create sales_order_item_taxes table
       await pool.query(`
@@ -2847,23 +2707,23 @@ export class TenantDatabaseManager {
           CONSTRAINT "sales_order_item_taxes_soItemId_fkey" FOREIGN KEY ("soItemId") REFERENCES sales_order_items(id) ON DELETE CASCADE,
           CONSTRAINT "sales_order_item_taxes_taxId_fkey" FOREIGN KEY ("taxId") REFERENCES taxes(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "sales_order_item_taxes_soItemId_idx" ON sales_order_item_taxes("soItemId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "sales_order_item_taxes_taxId_idx" ON sales_order_item_taxes("taxId")
-      `)
+      `);
 
-      console.log('✅ Sales order management tables created successfully')
+      console.log("✅ Sales order management tables created successfully");
 
       // ========================================
       // APPOINTMENT SYSTEM TABLES
       // ========================================
 
-      console.log('🔄 Creating appointment system tables...')
+      console.log("🔄 Creating appointment system tables...");
 
       // Create appointment_services table
       await pool.query(`
@@ -2887,19 +2747,19 @@ export class TenantDatabaseManager {
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "appointment_services_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "appointment_services_storeId_idx" ON appointment_services("storeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "appointment_services_isActive_idx" ON appointment_services("isActive")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "appointment_services_category_idx" ON appointment_services(category)
-      `)
+      `);
 
       // Create appointment_resources table
       await pool.query(`
@@ -2919,23 +2779,23 @@ export class TenantDatabaseManager {
           CONSTRAINT "appointment_resources_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE,
           CONSTRAINT "appointment_resources_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES employees(id) ON DELETE SET NULL
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "appointment_resources_storeId_idx" ON appointment_resources("storeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "appointment_resources_type_idx" ON appointment_resources(type)
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "appointment_resources_isActive_idx" ON appointment_resources("isActive")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "appointment_resources_employeeId_idx" ON appointment_resources("employeeId")
-      `)
+      `);
 
       // Create appointment_service_resources junction table
       await pool.query(`
@@ -2948,15 +2808,15 @@ export class TenantDatabaseManager {
           CONSTRAINT "appointment_service_resources_resourceId_fkey" FOREIGN KEY ("resourceId") REFERENCES appointment_resources(id) ON DELETE CASCADE,
           CONSTRAINT "appointment_service_resources_serviceId_resourceId_key" UNIQUE ("serviceId", "resourceId")
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "appointment_service_resources_serviceId_idx" ON appointment_service_resources("serviceId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "appointment_service_resources_resourceId_idx" ON appointment_service_resources("resourceId")
-      `)
+      `);
 
       // Create appointment_resource_time_off table
       await pool.query(`
@@ -2971,19 +2831,19 @@ export class TenantDatabaseManager {
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "appointment_resource_time_off_resourceId_fkey" FOREIGN KEY ("resourceId") REFERENCES appointment_resources(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "appointment_resource_time_off_resourceId_idx" ON appointment_resource_time_off("resourceId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "appointment_resource_time_off_startTime_idx" ON appointment_resource_time_off("startTime")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "appointment_resource_time_off_endTime_idx" ON appointment_resource_time_off("endTime")
-      `)
+      `);
 
       // Create appointments table
       await pool.query(`
@@ -3018,39 +2878,39 @@ export class TenantDatabaseManager {
           CONSTRAINT "appointments_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES employees(id) ON DELETE SET NULL,
           CONSTRAINT "appointments_appointmentNumber_storeId_key" UNIQUE ("appointmentNumber", "storeId")
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "appointments_storeId_idx" ON appointments("storeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "appointments_serviceId_idx" ON appointments("serviceId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "appointments_customerId_idx" ON appointments("customerId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "appointments_employeeId_idx" ON appointments("employeeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "appointments_startTime_idx" ON appointments("startTime")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "appointments_endTime_idx" ON appointments("endTime")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "appointments_status_idx" ON appointments(status)
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "appointments_paymentStatus_idx" ON appointments("paymentStatus")
-      `)
+      `);
 
       // Create appointment_history table
       await pool.query(`
@@ -3065,15 +2925,15 @@ export class TenantDatabaseManager {
           "changedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "appointment_history_appointmentId_fkey" FOREIGN KEY ("appointmentId") REFERENCES appointments(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "appointment_history_appointmentId_idx" ON appointment_history("appointmentId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "appointment_history_changedAt_idx" ON appointment_history("changedAt")
-      `)
+      `);
 
       // Create appointment_settings table
       await pool.query(`
@@ -3101,19 +2961,19 @@ export class TenantDatabaseManager {
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "appointment_settings_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "appointment_settings_storeId_idx" ON appointment_settings("storeId")
-      `)
+      `);
 
-      console.log('✅ Appointment system tables created successfully')
+      console.log("✅ Appointment system tables created successfully");
 
       // ====================================
       // PROJECT MANAGEMENT TABLES
       // ====================================
 
-      console.log('🔄 Creating project management tables...')
+      console.log("🔄 Creating project management tables...");
 
       // Create ProjectStatus enum
       await pool.query(`
@@ -3129,7 +2989,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       // Create ProjectPriority enum
       await pool.query(`
@@ -3143,7 +3003,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       // Create ProjectMemberRole enum
       await pool.query(`
@@ -3157,7 +3017,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       // Create TaskStatus enum
       await pool.query(`
@@ -3173,7 +3033,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       // Create TaskPriority enum
       await pool.query(`
@@ -3187,7 +3047,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       // Create TimesheetStatus enum
       await pool.query(`
@@ -3202,7 +3062,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       // Create projects table
       await pool.query(`
@@ -3234,14 +3094,14 @@ export class TenantDatabaseManager {
           CONSTRAINT "projects_clientId_fkey" FOREIGN KEY ("clientId") REFERENCES customers(id) ON DELETE SET NULL,
           CONSTRAINT "projects_managerId_fkey" FOREIGN KEY ("managerId") REFERENCES employees(id) ON DELETE SET NULL
         )
-      `)
+      `);
 
-      await pool.query(`CREATE INDEX IF NOT EXISTS "projects_clientId_idx" ON projects("clientId")`)
-      await pool.query(`CREATE INDEX IF NOT EXISTS "projects_managerId_idx" ON projects("managerId")`)
-      await pool.query(`CREATE INDEX IF NOT EXISTS "projects_status_idx" ON projects(status)`)
-      await pool.query(`CREATE INDEX IF NOT EXISTS "projects_priority_idx" ON projects(priority)`)
-      await pool.query(`CREATE INDEX IF NOT EXISTS "projects_startDate_idx" ON projects("startDate")`)
-      await pool.query(`CREATE INDEX IF NOT EXISTS "projects_endDate_idx" ON projects("endDate")`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "projects_clientId_idx" ON projects("clientId")`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS "projects_managerId_idx" ON projects("managerId")`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS "projects_status_idx" ON projects(status)`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS "projects_priority_idx" ON projects(priority)`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS "projects_startDate_idx" ON projects("startDate")`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS "projects_endDate_idx" ON projects("endDate")`);
 
       // Create project_members table
       await pool.query(`
@@ -3259,7 +3119,7 @@ export class TenantDatabaseManager {
           CONSTRAINT "project_members_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES projects(id) ON DELETE CASCADE,
           CONSTRAINT "project_members_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES employees(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         DO $$ BEGIN
@@ -3271,10 +3131,14 @@ export class TenantDatabaseManager {
             ALTER TABLE project_members ADD CONSTRAINT "project_members_projectId_employeeId_key" UNIQUE ("projectId", "employeeId");
           END IF;
         END $$;
-      `)
+      `);
 
-      await pool.query(`CREATE INDEX IF NOT EXISTS "project_members_projectId_idx" ON project_members("projectId")`)
-      await pool.query(`CREATE INDEX IF NOT EXISTS "project_members_employeeId_idx" ON project_members("employeeId")`)
+      await pool.query(
+        `CREATE INDEX IF NOT EXISTS "project_members_projectId_idx" ON project_members("projectId")`
+      );
+      await pool.query(
+        `CREATE INDEX IF NOT EXISTS "project_members_employeeId_idx" ON project_members("employeeId")`
+      );
 
       // Create tasks table
       await pool.query(`
@@ -3307,15 +3171,15 @@ export class TenantDatabaseManager {
           CONSTRAINT "tasks_assigneeId_fkey" FOREIGN KEY ("assigneeId") REFERENCES employees(id) ON DELETE SET NULL,
           CONSTRAINT "tasks_reporterId_fkey" FOREIGN KEY ("reporterId") REFERENCES employees(id) ON DELETE SET NULL
         )
-      `)
+      `);
 
-      await pool.query(`CREATE INDEX IF NOT EXISTS "tasks_projectId_idx" ON tasks("projectId")`)
-      await pool.query(`CREATE INDEX IF NOT EXISTS "tasks_parentTaskId_idx" ON tasks("parentTaskId")`)
-      await pool.query(`CREATE INDEX IF NOT EXISTS "tasks_assigneeId_idx" ON tasks("assigneeId")`)
-      await pool.query(`CREATE INDEX IF NOT EXISTS "tasks_reporterId_idx" ON tasks("reporterId")`)
-      await pool.query(`CREATE INDEX IF NOT EXISTS "tasks_status_idx" ON tasks(status)`)
-      await pool.query(`CREATE INDEX IF NOT EXISTS "tasks_priority_idx" ON tasks(priority)`)
-      await pool.query(`CREATE INDEX IF NOT EXISTS "tasks_dueDate_idx" ON tasks("dueDate")`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "tasks_projectId_idx" ON tasks("projectId")`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS "tasks_parentTaskId_idx" ON tasks("parentTaskId")`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS "tasks_assigneeId_idx" ON tasks("assigneeId")`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS "tasks_reporterId_idx" ON tasks("reporterId")`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS "tasks_status_idx" ON tasks(status)`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS "tasks_priority_idx" ON tasks(priority)`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS "tasks_dueDate_idx" ON tasks("dueDate")`);
 
       // Create timesheets table
       await pool.query(`
@@ -3348,14 +3212,14 @@ export class TenantDatabaseManager {
           CONSTRAINT "timesheets_approvedBy_fkey" FOREIGN KEY ("approvedBy") REFERENCES employees(id) ON DELETE SET NULL,
           CONSTRAINT "timesheets_rejectedBy_fkey" FOREIGN KEY ("rejectedBy") REFERENCES employees(id) ON DELETE SET NULL
         )
-      `)
+      `);
 
-      await pool.query(`CREATE INDEX IF NOT EXISTS "timesheets_projectId_idx" ON timesheets("projectId")`)
-      await pool.query(`CREATE INDEX IF NOT EXISTS "timesheets_taskId_idx" ON timesheets("taskId")`)
-      await pool.query(`CREATE INDEX IF NOT EXISTS "timesheets_employeeId_idx" ON timesheets("employeeId")`)
-      await pool.query(`CREATE INDEX IF NOT EXISTS "timesheets_date_idx" ON timesheets(date)`)
-      await pool.query(`CREATE INDEX IF NOT EXISTS "timesheets_status_idx" ON timesheets(status)`)
-      await pool.query(`CREATE INDEX IF NOT EXISTS "timesheets_approvedBy_idx" ON timesheets("approvedBy")`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "timesheets_projectId_idx" ON timesheets("projectId")`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS "timesheets_taskId_idx" ON timesheets("taskId")`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS "timesheets_employeeId_idx" ON timesheets("employeeId")`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS "timesheets_date_idx" ON timesheets(date)`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS "timesheets_status_idx" ON timesheets(status)`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS "timesheets_approvedBy_idx" ON timesheets("approvedBy")`);
 
       // Create project_comments table
       await pool.query(`
@@ -3370,11 +3234,17 @@ export class TenantDatabaseManager {
           CONSTRAINT "project_comments_projectId_fkey" FOREIGN KEY ("projectId") REFERENCES projects(id) ON DELETE CASCADE,
           CONSTRAINT "project_comments_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES employees(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
-      await pool.query(`CREATE INDEX IF NOT EXISTS "project_comments_projectId_idx" ON project_comments("projectId")`)
-      await pool.query(`CREATE INDEX IF NOT EXISTS "project_comments_employeeId_idx" ON project_comments("employeeId")`)
-      await pool.query(`CREATE INDEX IF NOT EXISTS "project_comments_createdAt_idx" ON project_comments("createdAt")`)
+      await pool.query(
+        `CREATE INDEX IF NOT EXISTS "project_comments_projectId_idx" ON project_comments("projectId")`
+      );
+      await pool.query(
+        `CREATE INDEX IF NOT EXISTS "project_comments_employeeId_idx" ON project_comments("employeeId")`
+      );
+      await pool.query(
+        `CREATE INDEX IF NOT EXISTS "project_comments_createdAt_idx" ON project_comments("createdAt")`
+      );
 
       // Create task_comments table
       await pool.query(`
@@ -3389,11 +3259,15 @@ export class TenantDatabaseManager {
           CONSTRAINT "task_comments_taskId_fkey" FOREIGN KEY ("taskId") REFERENCES tasks(id) ON DELETE CASCADE,
           CONSTRAINT "task_comments_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES employees(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
-      await pool.query(`CREATE INDEX IF NOT EXISTS "task_comments_taskId_idx" ON task_comments("taskId")`)
-      await pool.query(`CREATE INDEX IF NOT EXISTS "task_comments_employeeId_idx" ON task_comments("employeeId")`)
-      await pool.query(`CREATE INDEX IF NOT EXISTS "task_comments_createdAt_idx" ON task_comments("createdAt")`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "task_comments_taskId_idx" ON task_comments("taskId")`);
+      await pool.query(
+        `CREATE INDEX IF NOT EXISTS "task_comments_employeeId_idx" ON task_comments("employeeId")`
+      );
+      await pool.query(
+        `CREATE INDEX IF NOT EXISTS "task_comments_createdAt_idx" ON task_comments("createdAt")`
+      );
 
       // Create task_history table
       await pool.query(`
@@ -3409,19 +3283,23 @@ export class TenantDatabaseManager {
           CONSTRAINT "task_history_taskId_fkey" FOREIGN KEY ("taskId") REFERENCES tasks(id) ON DELETE CASCADE,
           CONSTRAINT "task_history_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES employees(id) ON DELETE SET NULL
         )
-      `)
+      `);
 
-      await pool.query(`CREATE INDEX IF NOT EXISTS "task_history_taskId_idx" ON task_history("taskId")`)
-      await pool.query(`CREATE INDEX IF NOT EXISTS "task_history_employeeId_idx" ON task_history("employeeId")`)
-      await pool.query(`CREATE INDEX IF NOT EXISTS "task_history_createdAt_idx" ON task_history("createdAt")`)
+      await pool.query(`CREATE INDEX IF NOT EXISTS "task_history_taskId_idx" ON task_history("taskId")`);
+      await pool.query(
+        `CREATE INDEX IF NOT EXISTS "task_history_employeeId_idx" ON task_history("employeeId")`
+      );
+      await pool.query(
+        `CREATE INDEX IF NOT EXISTS "task_history_createdAt_idx" ON task_history("createdAt")`
+      );
 
-      console.log('✅ Project management tables created successfully')
+      console.log("✅ Project management tables created successfully");
 
       // ====================================
       // POST-TABLE-CREATION MIGRATIONS
       // ====================================
-      
-      console.log('🔄 Running post-creation migrations for existing databases...')
+
+      console.log("🔄 Running post-creation migrations for existing databases...");
 
       // Add purchaseOrderItemId foreign key constraint to inventory_transactions
       // (This runs after purchase_order_items table is created)
@@ -3437,12 +3315,12 @@ export class TenantDatabaseManager {
               FOREIGN KEY ("purchaseOrderItemId") REFERENCES purchase_order_items(id) ON DELETE SET NULL;
           END IF;
         END $$;
-      `)
-      
+      `);
+
       // Create index for purchaseOrderItemId in inventory_transactions if it doesn't exist
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "inventory_transactions_purchaseOrderItemId_idx" ON inventory_transactions("purchaseOrderItemId")
-      `)
+      `);
 
       // Add salesOrderItemId column to inventory_transactions if it doesn't exist
       await pool.query(`
@@ -3454,7 +3332,7 @@ export class TenantDatabaseManager {
             ALTER TABLE inventory_transactions ADD COLUMN "salesOrderItemId" TEXT;
           END IF;
         END $$;
-      `)
+      `);
 
       // Add salesOrderItemId foreign key constraint to inventory_transactions
       // (This runs after sales_order_items table is created)
@@ -3469,12 +3347,12 @@ export class TenantDatabaseManager {
               FOREIGN KEY ("salesOrderItemId") REFERENCES sales_order_items(id) ON DELETE SET NULL;
           END IF;
         END $$;
-      `)
-      
+      `);
+
       // Create index for salesOrderItemId in inventory_transactions if it doesn't exist
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "inventory_transactions_salesOrderItemId_idx" ON inventory_transactions("salesOrderItemId")
-      `)
+      `);
 
       // Add variantCombinationId column to purchase_order_items if it doesn't exist
       // (For databases created before variant support was added)
@@ -3489,20 +3367,20 @@ export class TenantDatabaseManager {
               FOREIGN KEY ("variantCombinationId") REFERENCES product_variant_combinations(id) ON DELETE SET NULL;
           END IF;
         END $$;
-      `)
-      
+      `);
+
       // Create index for variantCombinationId in purchase_order_items if it doesn't exist
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "purchase_order_items_variantCombinationId_idx" ON purchase_order_items("variantCombinationId")
-      `)
+      `);
 
-      console.log('✅ Post-creation migrations completed successfully')
+      console.log("✅ Post-creation migrations completed successfully");
 
       // ====================================
       // ACCOUNTING SYSTEM TABLES
       // ====================================
 
-      console.log('🔄 Creating accounting system tables...')
+      console.log("🔄 Creating accounting system tables...");
 
       // Create Account Type enum
       await pool.query(`
@@ -3517,7 +3395,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       // Create Account Category enum
       await pool.query(`
@@ -3537,7 +3415,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       // Create Journal Entry Status enum
       await pool.query(`
@@ -3550,7 +3428,7 @@ export class TenantDatabaseManager {
         EXCEPTION
           WHEN duplicate_object THEN null;
         END $$;
-      `)
+      `);
 
       // Create accounts table
       await pool.query(`
@@ -3568,27 +3446,27 @@ export class TenantDatabaseManager {
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "accounts_parentId_fkey" FOREIGN KEY ("parentId") REFERENCES accounts(id) ON DELETE SET NULL
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "accounts_code_idx" ON accounts(code)
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "accounts_type_idx" ON accounts(type)
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "accounts_category_idx" ON accounts(category)
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "accounts_isActive_idx" ON accounts("isActive")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "accounts_parentId_idx" ON accounts("parentId")
-      `)
+      `);
 
       // Create account_mappings table
       await pool.query(`
@@ -3603,11 +3481,11 @@ export class TenantDatabaseManager {
           "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "account_mappings_tenantId_idx" ON account_mappings("tenantId")
-      `)
+      `);
 
       // Create journal_entries table
       await pool.query(`
@@ -3628,27 +3506,27 @@ export class TenantDatabaseManager {
           CONSTRAINT "journal_entries_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES employees(id) ON DELETE RESTRICT,
           CONSTRAINT "journal_entries_approvedById_fkey" FOREIGN KEY ("approvedById") REFERENCES employees(id) ON DELETE RESTRICT
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "journal_entries_storeId_idx" ON journal_entries("storeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "journal_entries_date_idx" ON journal_entries(date)
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "journal_entries_status_idx" ON journal_entries(status)
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "journal_entries_createdById_idx" ON journal_entries("createdById")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "journal_entries_approvedById_idx" ON journal_entries("approvedById")
-      `)
+      `);
 
       // Create journal_entry_lines table
       await pool.query(`
@@ -3667,27 +3545,27 @@ export class TenantDatabaseManager {
           CONSTRAINT "journal_entry_lines_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE,
           CONSTRAINT "journal_entry_lines_accountId_fkey" FOREIGN KEY ("accountId") REFERENCES accounts(id) ON DELETE RESTRICT
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "journal_entry_lines_journalEntryId_idx" ON journal_entry_lines("journalEntryId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "journal_entry_lines_storeId_idx" ON journal_entry_lines("storeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "journal_entry_lines_accountId_idx" ON journal_entry_lines("accountId")
-      `)
+      `);
 
-      console.log('✅ Accounting system tables created successfully')
+      console.log("✅ Accounting system tables created successfully");
 
       // ====================================
       // POS ENHANCEMENT TABLES
       // ====================================
 
-      console.log('🔄 Creating POS enhancement tables...')
+      console.log("🔄 Creating POS enhancement tables...");
 
       // Appointment Service Items
       await pool.query(`
@@ -3710,19 +3588,19 @@ export class TenantDatabaseManager {
           CONSTRAINT "appointment_service_items_serviceId_fkey" FOREIGN KEY ("serviceId") REFERENCES appointment_services(id) ON DELETE CASCADE,
           CONSTRAINT "appointment_service_items_resourceId_fkey" FOREIGN KEY ("resourceId") REFERENCES appointment_resources(id) ON DELETE SET NULL
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "appointment_service_items_appointmentId_idx" ON appointment_service_items("appointmentId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "appointment_service_items_serviceId_idx" ON appointment_service_items("serviceId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "appointment_service_items_resourceId_idx" ON appointment_service_items("resourceId")
-      `)
+      `);
 
       // Appointment Settings
       await pool.query(`
@@ -3746,7 +3624,7 @@ export class TenantDatabaseManager {
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "appointment_settings_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       // Cash Drawer Sessions
       await pool.query(`
@@ -3776,23 +3654,23 @@ export class TenantDatabaseManager {
           CONSTRAINT "cash_drawer_sessions_posDeviceId_fkey" FOREIGN KEY ("posDeviceId") REFERENCES pos_devices(id) ON DELETE SET NULL,
           CONSTRAINT "cash_drawer_sessions_employeeId_fkey" FOREIGN KEY ("employeeId") REFERENCES employees(id) ON DELETE RESTRICT
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "cash_drawer_sessions_storeId_idx" ON cash_drawer_sessions("storeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "cash_drawer_sessions_posDeviceId_idx" ON cash_drawer_sessions("posDeviceId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "cash_drawer_sessions_employeeId_idx" ON cash_drawer_sessions("employeeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "cash_drawer_sessions_isOpen_idx" ON cash_drawer_sessions("isOpen")
-      `)
+      `);
 
       // Add foreign key constraint from orders to cash_drawer_sessions (now that cash_drawer_sessions exists)
       await pool.query(`
@@ -3809,7 +3687,7 @@ export class TenantDatabaseManager {
             ON DELETE SET NULL;
           END IF;
         END $$;
-      `)
+      `);
 
       // Cash Drawer Actions
       await pool.query(`
@@ -3826,19 +3704,19 @@ export class TenantDatabaseManager {
           "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "cash_drawer_actions_cashDrawerSessionId_fkey" FOREIGN KEY ("cashDrawerSessionId") REFERENCES cash_drawer_sessions(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "cash_drawer_actions_cashDrawerSessionId_idx" ON cash_drawer_actions("cashDrawerSessionId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "cash_drawer_actions_actionType_idx" ON cash_drawer_actions("actionType")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "cash_drawer_actions_orderId_idx" ON cash_drawer_actions("orderId")
-      `)
+      `);
 
       // Receipt Templates
       await pool.query(`
@@ -3865,15 +3743,15 @@ export class TenantDatabaseManager {
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "receipt_templates_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "receipt_templates_storeId_idx" ON receipt_templates("storeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "receipt_templates_receiptType_idx" ON receipt_templates("receiptType")
-      `)
+      `);
 
       // Gift Cards, Coupons, Loyalty, Kitchen, Payment Gateway, Inventory Batches, Serial Numbers, Sync Queue, Audit Logs
       // (Adding remaining tables from sync script)
@@ -3900,19 +3778,19 @@ export class TenantDatabaseManager {
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "gift_cards_customerId_fkey" FOREIGN KEY ("customerId") REFERENCES customers(id) ON DELETE SET NULL
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "gift_cards_cardNumber_idx" ON gift_cards("cardNumber")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "gift_cards_customerId_idx" ON gift_cards("customerId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "gift_cards_status_idx" ON gift_cards(status)
-      `)
+      `);
 
       await pool.query(`
         CREATE TABLE IF NOT EXISTS gift_card_transactions (
@@ -3928,15 +3806,15 @@ export class TenantDatabaseManager {
           "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "gift_card_transactions_giftCardId_fkey" FOREIGN KEY ("giftCardId") REFERENCES gift_cards(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "gift_card_transactions_giftCardId_idx" ON gift_card_transactions("giftCardId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "gift_card_transactions_orderId_idx" ON gift_card_transactions("orderId")
-      `)
+      `);
 
       await pool.query(`
         CREATE TABLE IF NOT EXISTS coupons (
@@ -3960,19 +3838,19 @@ export class TenantDatabaseManager {
           "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "coupons_code_idx" ON coupons(code)
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "coupons_couponType_idx" ON coupons("couponType")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "coupons_isActive_idx" ON coupons("isActive")
-      `)
+      `);
 
       await pool.query(`
         CREATE TABLE IF NOT EXISTS coupon_usages (
@@ -3985,19 +3863,19 @@ export class TenantDatabaseManager {
           CONSTRAINT "coupon_usages_couponId_fkey" FOREIGN KEY ("couponId") REFERENCES coupons(id) ON DELETE CASCADE,
           CONSTRAINT "coupon_usages_customerId_fkey" FOREIGN KEY ("customerId") REFERENCES customers(id) ON DELETE SET NULL
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "coupon_usages_couponId_idx" ON coupon_usages("couponId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "coupon_usages_orderId_idx" ON coupon_usages("orderId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "coupon_usages_customerId_idx" ON coupon_usages("customerId")
-      `)
+      `);
 
       await pool.query(`
         CREATE TABLE IF NOT EXISTS loyalty_tiers (
@@ -4016,15 +3894,15 @@ export class TenantDatabaseManager {
           "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "loyalty_tiers_minPoints_idx" ON loyalty_tiers("minPoints")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "loyalty_tiers_isActive_idx" ON loyalty_tiers("isActive")
-      `)
+      `);
 
       await pool.query(`
         CREATE TABLE IF NOT EXISTS loyalty_transactions (
@@ -4041,19 +3919,19 @@ export class TenantDatabaseManager {
           "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "loyalty_transactions_customerId_fkey" FOREIGN KEY ("customerId") REFERENCES customers(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "loyalty_transactions_customerId_idx" ON loyalty_transactions("customerId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "loyalty_transactions_orderId_idx" ON loyalty_transactions("orderId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "loyalty_transactions_type_idx" ON loyalty_transactions(type)
-      `)
+      `);
 
       await pool.query(`
         CREATE TABLE IF NOT EXISTS kitchen_tickets (
@@ -4077,19 +3955,19 @@ export class TenantDatabaseManager {
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "kitchen_tickets_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "kitchen_tickets_orderId_idx" ON kitchen_tickets("orderId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "kitchen_tickets_storeId_idx" ON kitchen_tickets("storeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "kitchen_tickets_status_idx" ON kitchen_tickets(status)
-      `)
+      `);
 
       await pool.query(`
         CREATE TABLE IF NOT EXISTS payment_gateway_configs (
@@ -4112,15 +3990,15 @@ export class TenantDatabaseManager {
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           CONSTRAINT "payment_gateway_configs_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE UNIQUE INDEX IF NOT EXISTS "payment_gateway_configs_storeId_gatewayName_gatewayType_key" ON payment_gateway_configs("storeId", "gatewayName", "gatewayType")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "payment_gateway_configs_storeId_idx" ON payment_gateway_configs("storeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE TABLE IF NOT EXISTS inventory_batches (
@@ -4144,23 +4022,23 @@ export class TenantDatabaseManager {
           CONSTRAINT "inventory_batches_variantCombinationId_fkey" FOREIGN KEY ("variantCombinationId") REFERENCES product_variant_combinations(id) ON DELETE SET NULL,
           CONSTRAINT "inventory_batches_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE UNIQUE INDEX IF NOT EXISTS "inventory_batches_batchNumber_productId_storeId_key" ON inventory_batches("batchNumber", "productId", "storeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "inventory_batches_productId_idx" ON inventory_batches("productId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "inventory_batches_storeId_idx" ON inventory_batches("storeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "inventory_batches_expiryDate_idx" ON inventory_batches("expiryDate")
-      `)
+      `);
 
       await pool.query(`
         CREATE TABLE IF NOT EXISTS serial_numbers (
@@ -4180,23 +4058,23 @@ export class TenantDatabaseManager {
           CONSTRAINT "serial_numbers_variantCombinationId_fkey" FOREIGN KEY ("variantCombinationId") REFERENCES product_variant_combinations(id) ON DELETE SET NULL,
           CONSTRAINT "serial_numbers_storeId_fkey" FOREIGN KEY ("storeId") REFERENCES stores(id) ON DELETE CASCADE
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "serial_numbers_serialNumber_idx" ON serial_numbers("serialNumber")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "serial_numbers_productId_idx" ON serial_numbers("productId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "serial_numbers_storeId_idx" ON serial_numbers("storeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "serial_numbers_status_idx" ON serial_numbers(status)
-      `)
+      `);
 
       await pool.query(`
         CREATE TABLE IF NOT EXISTS pos_sync_queue (
@@ -4218,27 +4096,27 @@ export class TenantDatabaseManager {
           "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
           "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "pos_sync_queue_storeId_idx" ON pos_sync_queue("storeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "pos_sync_queue_posDeviceId_idx" ON pos_sync_queue("posDeviceId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "pos_sync_queue_entityType_idx" ON pos_sync_queue("entityType")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "pos_sync_queue_status_idx" ON pos_sync_queue(status)
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "pos_sync_queue_idempotencyKey_idx" ON pos_sync_queue("idempotencyKey")
-      `)
+      `);
 
       await pool.query(`
         CREATE TABLE IF NOT EXISTS audit_logs (
@@ -4258,27 +4136,27 @@ export class TenantDatabaseManager {
           reason TEXT,
           "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "audit_logs_userId_idx" ON audit_logs("userId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "audit_logs_entityType_entityId_idx" ON audit_logs("entityType", "entityId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "audit_logs_action_idx" ON audit_logs(action)
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "audit_logs_storeId_idx" ON audit_logs("storeId")
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "audit_logs_createdAt_idx" ON audit_logs("createdAt")
-      `)
+      `);
 
       // Add loyaltyTierId to customers if not exists
       await pool.query(`
@@ -4292,19 +4170,19 @@ export class TenantDatabaseManager {
               FOREIGN KEY ("loyaltyTierId") REFERENCES loyalty_tiers(id) ON DELETE SET NULL;
           END IF;
         END $$;
-      `)
+      `);
 
       await pool.query(`
         CREATE INDEX IF NOT EXISTS "customers_loyaltyTierId_idx" ON customers("loyaltyTierId")
-      `)
+      `);
 
-      console.log('✅ POS enhancement tables created successfully')
+      console.log("✅ POS enhancement tables created successfully");
 
       // ====================================
       // SEED ROLE-BASED ACCESS CONTROL DATA
       // ====================================
-      
-      console.log('🔄 Seeding roles and modules...')
+
+      console.log("🔄 Seeding roles and modules...");
 
       // Insert default modules with proper categorization
       await pool.query(`
@@ -4349,7 +4227,7 @@ export class TenantDatabaseManager {
         (gen_random_uuid()::text, 'sync', 'Data Sync', 'Data synchronization', 'system', 60, true),
         (gen_random_uuid()::text, 'audit', 'Audit Logs', 'System audit and activity logs', 'system', 61, true)
         ON CONFLICT (name) DO NOTHING
-      `)
+      `);
 
       // Insert default roles with proper hierarchy
       await pool.query(`
@@ -4363,9 +4241,9 @@ export class TenantDatabaseManager {
         (gen_random_uuid()::text, 'Sales Associate', 'Assists customers and processes sales', false, true),
         (gen_random_uuid()::text, 'Stock Clerk', 'Manages stock and inventory updates', false, true)
         ON CONFLICT (name) DO NOTHING
-      `)
+      `);
 
-      console.log('✅ Modules and roles created')
+      console.log("✅ Modules and roles created");
 
       // Set up permissions for Administrator role (full access to everything)
       await pool.query(`
@@ -4383,7 +4261,7 @@ export class TenantDatabaseManager {
           true
         FROM admin_role, modules
         ON CONFLICT ("roleId", "moduleId") DO NOTHING
-      `)
+      `);
 
       // Set up permissions for Store Manager role (full operational access except system settings)
       await pool.query(`
@@ -4408,7 +4286,7 @@ export class TenantDatabaseManager {
         FROM manager_role, modules
         WHERE modules.name NOT IN ('sync')
         ON CONFLICT ("roleId", "moduleId") DO NOTHING
-      `)
+      `);
 
       // Set up permissions for Assistant Manager role
       await pool.query(`
@@ -4438,7 +4316,7 @@ export class TenantDatabaseManager {
         FROM assistant_role, assistant_modules
         JOIN modules ON assistant_modules.id = modules.id
         ON CONFLICT ("roleId", "moduleId") DO NOTHING
-      `)
+      `);
 
       // Set up permissions for Accountant role (financial focus)
       await pool.query(`
@@ -4467,7 +4345,7 @@ export class TenantDatabaseManager {
         FROM accountant_role, accountant_modules
         JOIN modules ON accountant_modules.id = modules.id
         ON CONFLICT ("roleId", "moduleId") DO NOTHING
-      `)
+      `);
 
       // Set up permissions for Inventory Manager role
       await pool.query(`
@@ -4497,7 +4375,7 @@ export class TenantDatabaseManager {
         FROM inventory_role, inventory_modules
         JOIN modules ON inventory_modules.id = modules.id
         ON CONFLICT ("roleId", "moduleId") DO NOTHING
-      `)
+      `);
 
       // Set up permissions for Cashier role (POS focused)
       await pool.query(`
@@ -4523,7 +4401,7 @@ export class TenantDatabaseManager {
         FROM cashier_role, cashier_modules
         JOIN modules ON cashier_modules.id = modules.id
         ON CONFLICT ("roleId", "moduleId") DO NOTHING
-      `)
+      `);
 
       // Set up permissions for Sales Associate role
       await pool.query(`
@@ -4549,7 +4427,7 @@ export class TenantDatabaseManager {
         FROM sales_role, sales_modules
         JOIN modules ON sales_modules.id = modules.id
         ON CONFLICT ("roleId", "moduleId") DO NOTHING
-      `)
+      `);
 
       // Set up permissions for Stock Clerk role
       await pool.query(`
@@ -4575,9 +4453,9 @@ export class TenantDatabaseManager {
         FROM stock_role, stock_modules
         JOIN modules ON stock_modules.id = modules.id
         ON CONFLICT ("roleId", "moduleId") DO NOTHING
-      `)
+      `);
 
-      console.log('✅ Role permissions configured successfully')
+      console.log("✅ Role permissions configured successfully");
 
       // Add foreign key constraint for employees.roleId -> roles.id after roles are seeded
       await pool.query(`
@@ -4591,7 +4469,7 @@ export class TenantDatabaseManager {
               FOREIGN KEY ("roleId") REFERENCES roles(id) ON DELETE RESTRICT;
           END IF;
         END $$;
-      `)
+      `);
 
       // Seed default payment methods
       // Check if source column exists (for existing databases that still have it)
@@ -4599,10 +4477,10 @@ export class TenantDatabaseManager {
         SELECT column_name 
         FROM information_schema.columns 
         WHERE table_name = 'payment_methods' AND column_name = 'source'
-      `)
-      
-      const hasSourceColumn = sourceColumnCheck.rows.length > 0
-      
+      `);
+
+      const hasSourceColumn = sourceColumnCheck.rows.length > 0;
+
       if (hasSourceColumn) {
         // For existing databases that still have the source column
         await pool.query(`
@@ -4616,7 +4494,7 @@ export class TenantDatabaseManager {
             ('check_001', 'Check', 'INTERNAL', false, true),
             ('other_001', 'Other', 'INTERNAL', false, true)
           ON CONFLICT (id) DO NOTHING
-        `)
+        `);
       } else {
         // For new databases without the source column
         await pool.query(`
@@ -4630,18 +4508,20 @@ export class TenantDatabaseManager {
             ('check_001', 'Check', false, true),
             ('other_001', 'Other', false, true)
           ON CONFLICT (id) DO NOTHING
-        `)
+        `);
       }
-      
-      console.log('✅ Tax tables migration completed successfully')
-      console.log('✅ Payment methods seeded successfully')
-      console.log('✅ Column migration completed successfully')
-      console.log('✅ Tenant database tables created successfully')
+
+      console.log("✅ Tax tables migration completed successfully");
+      console.log("✅ Payment methods seeded successfully");
+      console.log("✅ Column migration completed successfully");
+      console.log("✅ Tenant database tables created successfully");
     } catch (error) {
-      console.error('❌ Error creating tenant database tables:', error)
-      throw new Error(`Failed to create tenant database tables: ${error instanceof Error ? error.message : 'Unknown error'}`)
+      console.error("❌ Error creating tenant database tables:", error);
+      throw new Error(
+        `Failed to create tenant database tables: ${error instanceof Error ? error.message : "Unknown error"}`
+      );
     } finally {
-      await pool.end()
+      await pool.end();
     }
   }
 
@@ -4650,11 +4530,11 @@ export class TenantDatabaseManager {
    * This is more reliable for checking schema state
    */
   static async migrateTenantDatabaseProgrammatic(databaseUrl: string, tenantId: string): Promise<void> {
-    const pool = new Pool({ connectionString: databaseUrl })
-    
+    const pool = new Pool({ connectionString: databaseUrl });
+
     try {
-      console.log('🔄 Checking tenant database schema...')
-      
+      console.log("🔄 Checking tenant database schema...");
+
       // Check if tables already exist
       const checkResult = await pool.query(`
         SELECT EXISTS (
@@ -4662,22 +4542,21 @@ export class TenantDatabaseManager {
           WHERE table_schema = 'public' 
           AND table_name = 'stores'
         );
-      `)
-      
+      `);
+
       if (checkResult.rows[0].exists) {
-        console.log('✅ Tenant database schema already exists')
-        return
+        console.log("✅ Tenant database schema already exists");
+        return;
       }
-      
+
       // If tables don't exist, run SQL-based migration
-      console.log('📦 Schema not found, creating tables...')
-      await this.migrateTenantDatabase(databaseUrl)
-      
+      console.log("📦 Schema not found, creating tables...");
+      await this.migrateTenantDatabase(databaseUrl);
     } catch (error) {
-      console.error('❌ Error checking tenant database schema:', error)
-      throw error
+      console.error("❌ Error checking tenant database schema:", error);
+      throw error;
     } finally {
-      await pool.end()
+      await pool.end();
     }
   }
 
@@ -4686,18 +4565,18 @@ export class TenantDatabaseManager {
    * This creates a standard chart of accounts
    */
   static async seedDefaultAccounts(databaseUrl: string): Promise<void> {
-    const pool = new Pool({ connectionString: databaseUrl })
+    const pool = new Pool({ connectionString: databaseUrl });
 
     try {
-      console.log('🌱 Seeding default accounts...')
+      console.log("🌱 Seeding default accounts...");
 
       // Check if accounts already exist
-      const checkResult = await pool.query('SELECT COUNT(*) as count FROM accounts')
-      const accountCount = parseInt(checkResult.rows[0].count)
+      const checkResult = await pool.query("SELECT COUNT(*) as count FROM accounts");
+      const accountCount = parseInt(checkResult.rows[0].count);
 
       if (accountCount > 0) {
-        console.log('⏭️  Accounts already exist, skipping seed')
-        return
+        console.log("⏭️  Accounts already exist, skipping seed");
+        return;
       }
 
       // Insert default chart of accounts
@@ -4751,14 +4630,16 @@ export class TenantDatabaseManager {
           ('acc_7000', '7000', 'Interest Expense', 'EXPENSE', 'NON_OPERATING_EXPENSE', 'Interest on loans and debts', true, 0),
           ('acc_7100', '7100', 'Loss on Asset Disposal', 'EXPENSE', 'NON_OPERATING_EXPENSE', 'Loss from selling assets', true, 0)
         ON CONFLICT (id) DO NOTHING
-      `)
+      `);
 
-      console.log('✅ Default accounts seeded successfully')
+      console.log("✅ Default accounts seeded successfully");
     } catch (error) {
-      console.error('❌ Error seeding default accounts:', error)
-      throw new Error(`Failed to seed default accounts: ${error instanceof Error ? error.message : 'Unknown error'}`)
+      console.error("❌ Error seeding default accounts:", error);
+      throw new Error(
+        `Failed to seed default accounts: ${error instanceof Error ? error.message : "Unknown error"}`
+      );
     } finally {
-      await pool.end()
+      await pool.end();
     }
   }
 
@@ -4767,82 +4648,86 @@ export class TenantDatabaseManager {
    * Maps common transaction types to default accounts
    */
   static async seedDefaultAccountMapping(databaseUrl: string, tenantId: string): Promise<void> {
-    const pool = new Pool({ connectionString: databaseUrl })
+    const pool = new Pool({ connectionString: databaseUrl });
 
     try {
-      console.log('🗺️  Seeding default account mappings...')
+      console.log("🗺️  Seeding default account mappings...");
 
       // Check if account mapping already exists
-      const checkResult = await pool.query('SELECT COUNT(*) as count FROM account_mappings WHERE "tenantId" = $1', [tenantId])
-      const mappingCount = parseInt(checkResult.rows[0].count)
+      const checkResult = await pool.query(
+        'SELECT COUNT(*) as count FROM account_mappings WHERE "tenantId" = $1',
+        [tenantId]
+      );
+      const mappingCount = parseInt(checkResult.rows[0].count);
 
       if (mappingCount > 0) {
-        console.log('⏭️  Account mappings already exist, skipping seed')
-        return
+        console.log("⏭️  Account mappings already exist, skipping seed");
+        return;
       }
 
       // Get default account IDs
       const accounts = await pool.query(`
         SELECT id, code FROM accounts 
         WHERE code IN ('1000', '1100', '1200', '2000', '2100', '4000', '5000', '6300')
-      `)
+      `);
 
       if (accounts.rows.length === 0) {
-        throw new Error('No default accounts found. Please seed default accounts first.')
+        throw new Error("No default accounts found. Please seed default accounts first.");
       }
 
-      console.log(`   📋 Found ${accounts.rows.length} default accounts`)
+      console.log(`   📋 Found ${accounts.rows.length} default accounts`);
 
-      const accountMap: Record<string, string> = {}
+      const accountMap: Record<string, string> = {};
       accounts.rows.forEach((row: { id: string; code: string }) => {
-        accountMap[row.code] = row.id
-      })
+        accountMap[row.code] = row.id;
+      });
 
       // Validate all required accounts exist
-      const requiredCodes = ['1000', '1100', '1200', '2000', '2100', '4000', '5000', '6300']
-      const missingCodes = requiredCodes.filter(code => !accountMap[code])
+      const requiredCodes = ["1000", "1100", "1200", "2000", "2100", "4000", "5000", "6300"];
+      const missingCodes = requiredCodes.filter((code) => !accountMap[code]);
       if (missingCodes.length > 0) {
-        throw new Error(`Missing required accounts: ${missingCodes.join(', ')}`)
+        throw new Error(`Missing required accounts: ${missingCodes.join(", ")}`);
       }
 
       // Prepare default mappings
       const purchaseOrderMappings = {
-        inventoryAssetAccountId: accountMap['1200'], // Inventory
-        accountsPayableAccountId: accountMap['2000'], // Accounts Payable
-        inputTaxAccountId: accountMap['2100'] // Sales Tax Payable (used for input tax)
-      }
+        inventoryAssetAccountId: accountMap["1200"], // Inventory
+        accountsPayableAccountId: accountMap["2000"], // Accounts Payable
+        inputTaxAccountId: accountMap["2100"], // Sales Tax Payable (used for input tax)
+      };
 
       const billMappings = {
-        expenseAccountId: accountMap['6300'], // Office Supplies (default expense)
-        accountsPayableAccountId: accountMap['2000'], // Accounts Payable
-        inputTaxAccountId: accountMap['2100'] // Sales Tax Payable (used for input tax)
-      }
+        expenseAccountId: accountMap["6300"], // Office Supplies (default expense)
+        accountsPayableAccountId: accountMap["2000"], // Accounts Payable
+        inputTaxAccountId: accountMap["2100"], // Sales Tax Payable (used for input tax)
+      };
 
       const paymentMappings = {
         methodMappings: [
           {
-            methodId: 'default_cash',
-            methodName: 'Cash',
-            accountId: accountMap['1000'] // Cash
-          }
-        ]
-      }
+            methodId: "default_cash",
+            methodName: "Cash",
+            accountId: accountMap["1000"], // Cash
+          },
+        ],
+      };
 
       const salesMappings = {
-        revenueAccountId: accountMap['4000'], // Sales Revenue
-        accountsReceivableAccountId: accountMap['1100'], // Accounts Receivable
-        outputTaxAccountId: accountMap['2100'] // Sales Tax Payable (used for output tax)
-      }
+        revenueAccountId: accountMap["4000"], // Sales Revenue
+        accountsReceivableAccountId: accountMap["1100"], // Accounts Receivable
+        outputTaxAccountId: accountMap["2100"], // Sales Tax Payable (used for output tax)
+      };
 
       const inventoryMappings = {
-        inventoryAssetAccountId: accountMap['1200'], // Inventory
-        cogsAccountId: accountMap['5000'], // Cost of Goods Sold
-        adjustmentAccountId: accountMap['5000'] // COGS (for adjustments)
-      }
+        inventoryAssetAccountId: accountMap["1200"], // Inventory
+        cogsAccountId: accountMap["5000"], // Cost of Goods Sold
+        adjustmentAccountId: accountMap["5000"], // COGS (for adjustments)
+      };
 
       // Insert default account mapping
-      const mappingId = `accmap_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`
-      await pool.query(`
+      const mappingId = `accmap_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+      await pool.query(
+        `
         INSERT INTO account_mappings (
           id, 
           "tenantId", 
@@ -4855,30 +4740,34 @@ export class TenantDatabaseManager {
           "updatedAt"
         )
         VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), NOW())
-      `, [
-        mappingId,
-        tenantId,
-        JSON.stringify(purchaseOrderMappings),
-        JSON.stringify(billMappings),
-        JSON.stringify(paymentMappings),
-        JSON.stringify(salesMappings),
-        JSON.stringify(inventoryMappings)
-      ])
+      `,
+        [
+          mappingId,
+          tenantId,
+          JSON.stringify(purchaseOrderMappings),
+          JSON.stringify(billMappings),
+          JSON.stringify(paymentMappings),
+          JSON.stringify(salesMappings),
+          JSON.stringify(inventoryMappings),
+        ]
+      );
 
-      console.log('✅ Default account mappings seeded successfully')
-      console.log('   📊 Mapped accounts:')
-      console.log(`      - Inventory Asset: ${accountMap['1200']} (1200)`)
-      console.log(`      - Accounts Payable: ${accountMap['2000']} (2000)`)
-      console.log(`      - Accounts Receivable: ${accountMap['1100']} (1100)`)
-      console.log(`      - Sales Revenue: ${accountMap['4000']} (4000)`)
-      console.log(`      - COGS: ${accountMap['5000']} (5000)`)
-      console.log(`      - Tax: ${accountMap['2100']} (2100)`)
-      console.log(`      - Cash: ${accountMap['1000']} (1000)`)
+      console.log("✅ Default account mappings seeded successfully");
+      console.log("   📊 Mapped accounts:");
+      console.log(`      - Inventory Asset: ${accountMap["1200"]} (1200)`);
+      console.log(`      - Accounts Payable: ${accountMap["2000"]} (2000)`);
+      console.log(`      - Accounts Receivable: ${accountMap["1100"]} (1100)`);
+      console.log(`      - Sales Revenue: ${accountMap["4000"]} (4000)`);
+      console.log(`      - COGS: ${accountMap["5000"]} (5000)`);
+      console.log(`      - Tax: ${accountMap["2100"]} (2100)`);
+      console.log(`      - Cash: ${accountMap["1000"]} (1000)`);
     } catch (error) {
-      console.error('❌ Error seeding default account mappings:', error)
-      throw new Error(`Failed to seed default account mappings: ${error instanceof Error ? error.message : 'Unknown error'}`)
+      console.error("❌ Error seeding default account mappings:", error);
+      throw new Error(
+        `Failed to seed default account mappings: ${error instanceof Error ? error.message : "Unknown error"}`
+      );
     } finally {
-      await pool.end()
+      await pool.end();
     }
   }
 
@@ -4887,35 +4776,40 @@ export class TenantDatabaseManager {
    * Creates a default store named "Main Store" on signup
    */
   static async seedDefaultStore(databaseUrl: string, tenantName: string): Promise<void> {
-    const pool = new Pool({ connectionString: databaseUrl })
+    const pool = new Pool({ connectionString: databaseUrl });
 
     try {
-      console.log('🏪 Seeding default store...')
+      console.log("🏪 Seeding default store...");
 
       // Check if stores already exist
-      const checkResult = await pool.query('SELECT COUNT(*) as count FROM stores')
-      const storeCount = parseInt(checkResult.rows[0].count)
+      const checkResult = await pool.query("SELECT COUNT(*) as count FROM stores");
+      const storeCount = parseInt(checkResult.rows[0].count);
 
       if (storeCount > 0) {
-        console.log('⏭️  Store already exists, skipping seed')
-        return
+        console.log("⏭️  Store already exists, skipping seed");
+        return;
       }
 
       // Generate a unique ID for the store
-      const storeId = `store_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`
+      const storeId = `store_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 
       // Insert default store
-      await pool.query(`
+      await pool.query(
+        `
         INSERT INTO stores (id, name, address, city, state, "zipCode", country, phone, email, "taxRate", "isActive", "createdAt", "updatedAt")
         VALUES ($1, $2, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, true, NOW(), NOW())
-      `, [storeId, `${tenantName} - Main Store`])
+      `,
+        [storeId, `${tenantName} - Main Store`]
+      );
 
-      console.log('✅ Default store seeded successfully:', storeId)
+      console.log("✅ Default store seeded successfully:", storeId);
     } catch (error) {
-      console.error('❌ Error seeding default store:', error)
-      throw new Error(`Failed to seed default store: ${error instanceof Error ? error.message : 'Unknown error'}`)
+      console.error("❌ Error seeding default store:", error);
+      throw new Error(
+        `Failed to seed default store: ${error instanceof Error ? error.message : "Unknown error"}`
+      );
     } finally {
-      await pool.end()
+      await pool.end();
     }
   }
 
@@ -4923,31 +4817,35 @@ export class TenantDatabaseManager {
    * Seed default appointment system data (settings, sample service)
    */
   static async seedAppointmentSystem(databaseUrl: string): Promise<void> {
-    const pool = new Pool({ connectionString: databaseUrl })
+    const pool = new Pool({ connectionString: databaseUrl });
 
     try {
-      console.log('📅 Seeding appointment system...')
+      console.log("📅 Seeding appointment system...");
 
       // Get the first store
-      const storeResult = await pool.query('SELECT id FROM stores LIMIT 1')
+      const storeResult = await pool.query("SELECT id FROM stores LIMIT 1");
       if (storeResult.rows.length === 0) {
-        console.log('⏭️  No store found, skipping appointment seed')
-        return
+        console.log("⏭️  No store found, skipping appointment seed");
+        return;
       }
-      const storeId = storeResult.rows[0].id
+      const storeId = storeResult.rows[0].id;
 
       // Check if appointment settings already exist
-      const settingsResult = await pool.query('SELECT COUNT(*) as count FROM appointment_settings WHERE "storeId" = $1', [storeId])
-      const settingsCount = parseInt(settingsResult.rows[0].count)
+      const settingsResult = await pool.query(
+        'SELECT COUNT(*) as count FROM appointment_settings WHERE "storeId" = $1',
+        [storeId]
+      );
+      const settingsCount = parseInt(settingsResult.rows[0].count);
 
       if (settingsCount > 0) {
-        console.log('⏭️  Appointment settings already exist, skipping seed')
-        return
+        console.log("⏭️  Appointment settings already exist, skipping seed");
+        return;
       }
 
       // Insert default appointment settings
-      const settingsId = `appsetting_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`
-      await pool.query(`
+      const settingsId = `appsetting_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+      await pool.query(
+        `
         INSERT INTO appointment_settings (
           id, "storeId", "allowOnlineBooking", "advanceBookingDays", "minAdvanceBookingHours",
           "slotInterval", "startTime", "endTime", "workingDays", "allowDoubleBooking",
@@ -4962,11 +4860,14 @@ export class TenantDatabaseManager {
           true, 24, false, 0,
           NOW(), NOW()
         )
-      `, [settingsId, storeId])
+      `,
+        [settingsId, storeId]
+      );
 
       // Insert a sample service
-      const serviceId = `service_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`
-      await pool.query(`
+      const serviceId = `service_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+      await pool.query(
+        `
         INSERT INTO appointment_services (
           id, "storeId", name, description, category,
           duration, "bufferTime", "allowBooking", "advanceBookingDays",
@@ -4979,39 +4880,43 @@ export class TenantDatabaseManager {
           100000, 'IDR', 1, 1, true,
           NOW(), NOW()
         )
-      `, [serviceId, storeId])
+      `,
+        [serviceId, storeId]
+      );
 
-      console.log('✅ Appointment system seeded successfully')
+      console.log("✅ Appointment system seeded successfully");
     } catch (error) {
-      console.error('❌ Error seeding appointment system:', error)
-      throw new Error(`Failed to seed appointment system: ${error instanceof Error ? error.message : 'Unknown error'}`)
+      console.error("❌ Error seeding appointment system:", error);
+      throw new Error(
+        `Failed to seed appointment system: ${error instanceof Error ? error.message : "Unknown error"}`
+      );
     } finally {
-      await pool.end()
+      await pool.end();
     }
   }
 
   /**
    * Delete a tenant database
    */
-  static async deleteTenantDatabase(
-    masterDatabaseUrl: string,
-    databaseName: string
-  ): Promise<void> {
-    const pool = new Pool({ connectionString: masterDatabaseUrl })
+  static async deleteTenantDatabase(masterDatabaseUrl: string, databaseName: string): Promise<void> {
+    const pool = new Pool({ connectionString: masterDatabaseUrl });
 
     try {
       // Terminate all connections to the database
-      await pool.query(`
+      await pool.query(
+        `
         SELECT pg_terminate_backend(pg_stat_activity.pid)
         FROM pg_stat_activity
         WHERE pg_stat_activity.datname = $1
         AND pid <> pg_backend_pid()
-      `, [databaseName])
+      `,
+        [databaseName]
+      );
 
       // Drop the database
-      await pool.query(`DROP DATABASE IF EXISTS "${databaseName}"`)
+      await pool.query(`DROP DATABASE IF EXISTS "${databaseName}"`);
     } finally {
-      await pool.end()
+      await pool.end();
     }
   }
 
@@ -5019,24 +4924,24 @@ export class TenantDatabaseManager {
    * Check database connection
    */
   static async checkConnection(databaseUrl: string): Promise<boolean> {
-    const pool = new Pool({ connectionString: databaseUrl })
-    const adapter = new PrismaPg(pool)
-    
+    const pool = new Pool({ connectionString: databaseUrl });
+    const adapter = new PrismaPg(pool);
+
     const client = new TenantPrismaClient({
       adapter,
-    })
+    });
 
     try {
-      await client.$queryRaw`SELECT 1`
-      return true
+      await client.$queryRaw`SELECT 1`;
+      return true;
     } catch (error) {
-      console.error('Database connection error:', error)
-      return false
+      console.error("Database connection error:", error);
+      return false;
     } finally {
-      await client.$disconnect()
-      await pool.end()
+      await client.$disconnect();
+      await pool.end();
     }
   }
 }
 
-export default TenantDatabaseManager
+export default TenantDatabaseManager;
